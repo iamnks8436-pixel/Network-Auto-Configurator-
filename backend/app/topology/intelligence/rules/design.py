@@ -121,3 +121,4 @@ def analyze_design(
         )
 
     return findings
+

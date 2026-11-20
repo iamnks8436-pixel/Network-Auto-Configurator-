@@ -45,3 +45,4 @@ export interface TopologyIntelligenceReport {
   recommendations: string[];
   analysis_limitations: string[];
 }
+

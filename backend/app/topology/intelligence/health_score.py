@@ -112,3 +112,4 @@ def compute_health_score(
     )
 
     return final_score, breakdown
+

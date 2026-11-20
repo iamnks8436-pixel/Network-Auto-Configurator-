@@ -152,33 +152,65 @@ def analyze_loops_and_connections(
                 for r in cycle_roles
             )
 
+            # Check if this cycle is an artifact of a shared network segment (e.g. multi-endpoint broadcast domain)
+            cycle_conns = [c for c in topology.connections if c.id in cycle_conn_ids]
+            is_shared_segment_artifact = (
+                len(cycle_conns) > 0 and
+                all((getattr(c, "metadata", {}) or {}).get("shared_segment") for c in cycle_conns)
+            )
+
             if all_switches:
-                findings.append(
-                    IntelligenceFinding(
-                        id=f"find_l2_loop_{'_'.join(cycle_key[:4])}",
-                        rule_id="RULE_L2_SWITCHING_LOOP_RISK",
-                        title=f"Potential Layer 2 Switching Loop: {' → '.join(cycle_hostnames[:3])}...",
-                        description=(
-                            f"A closed cycle was detected exclusively across Layer 2 switches: "
-                            f"{' ↔ '.join(cycle_hostnames)}. Without verified Spanning Tree Protocol (STP) "
-                            f"or MLAG configurations, physical loops in Layer 2 networks create catastrophic broadcast storms."
-                        ),
-                        severity=FindingSeverity.HIGH,
-                        category=FindingCategory.LOOPS_AND_LINKS,
-                        affected_device_ids=list(cycle_nodes),
-                        affected_connection_ids=cycle_conn_ids,
-                        evidence=[
-                            f"Cycle path: {' → '.join(cycle_hostnames)} → {cycle_hostnames[0]}",
-                            f"Participating devices: {len(cycle_nodes)} Layer 2 switches",
-                            f"Involved connection IDs: {', '.join(cycle_conn_ids)}",
-                        ],
-                        recommended_remediation=(
-                            f"Verify that Spanning Tree Protocol (STP/RSTP/MSTP) is active with designated Root Bridges, "
-                            f"or break the loop using LACP EtherChannels."
-                        ),
-                        confidence=FindingConfidence.HIGH,
+                if is_shared_segment_artifact:
+                    # Shared broadcast domain across switches, not a physical loop hazard
+                    findings.append(
+                        IntelligenceFinding(
+                            id=f"find_shared_segment_domain_{'_'.join(cycle_key[:4])}",
+                            rule_id="RULE_SHARED_SEGMENT_SWITCH_DOMAIN",
+                            title=f"Shared Broadcast Segment Domain: {' ↔ '.join(cycle_hostnames[:3])}...",
+                            description=(
+                                f"Switches {' ↔ '.join(cycle_hostnames)} terminate on a common shared broadcast segment. "
+                                f"This pairwise mesh represents a shared network segment rather than an unmanaged physical cable loop."
+                            ),
+                            severity=FindingSeverity.INFORMATIONAL,
+                            category=FindingCategory.LOOPS_AND_LINKS,
+                            affected_device_ids=list(cycle_nodes),
+                            affected_connection_ids=cycle_conn_ids,
+                            evidence=[
+                                f"Shared segment mesh across {len(cycle_nodes)} switches",
+                                f"Involved connection IDs: {', '.join(cycle_conn_ids)}",
+                            ],
+                            recommended_remediation="Verify broadcast containment and VLAN tagging on this shared segment.",
+                            confidence=FindingConfidence.HIGH,
+                        )
                     )
-                )
+                else:
+                    findings.append(
+                        IntelligenceFinding(
+                            id=f"find_l2_loop_{'_'.join(cycle_key[:4])}",
+                            rule_id="RULE_L2_SWITCHING_LOOP_RISK",
+                            title=f"Potential Layer 2 Switching Loop: {' → '.join(cycle_hostnames[:3])}...",
+                            description=(
+                                f"A closed cycle was detected exclusively across Layer 2 switches: "
+                                f"{' ↔ '.join(cycle_hostnames)}. Without verified Spanning Tree Protocol (STP) "
+                                f"or MLAG configurations, physical loops in Layer 2 networks create catastrophic broadcast storms."
+                            ),
+                            severity=FindingSeverity.HIGH,
+                            category=FindingCategory.LOOPS_AND_LINKS,
+                            affected_device_ids=list(cycle_nodes),
+                            affected_connection_ids=cycle_conn_ids,
+                            evidence=[
+                                f"Cycle path: {' → '.join(cycle_hostnames)} → {cycle_hostnames[0]}",
+                                f"Participating devices: {len(cycle_nodes)} Layer 2 switches",
+                                f"Involved connection IDs: {', '.join(cycle_conn_ids)}",
+                            ],
+                            recommended_remediation=(
+                                f"Verify that Spanning Tree Protocol (STP/RSTP/MSTP) is active with designated Root Bridges, "
+                                f"or break the loop using LACP EtherChannels."
+                            ),
+                            confidence=FindingConfidence.HIGH,
+                        )
+                    )
+
             elif has_routers:
                 # Routed mesh: inform user this is beneficial routed redundancy
                 findings.append(
@@ -208,3 +240,4 @@ def analyze_loops_and_connections(
                 )
 
     return findings
+

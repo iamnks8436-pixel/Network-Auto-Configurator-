@@ -55,3 +55,4 @@ export const intelligenceApi = {
     return res.json();
   },
 };
+

@@ -68,3 +68,4 @@ class TopologyIntelligenceReport(BaseModel):
     findings: List[IntelligenceFinding] = Field(default_factory=list)
     recommendations: List[str] = Field(default_factory=list)
     analysis_limitations: List[str] = Field(default_factory=list)
+

@@ -90,3 +90,4 @@ def analyze_raw_topology(
     """Analyze an in-memory / unsaved UNTM topology representation directly."""
     engine = TopologyIntelligenceEngine(payload, project_id=payload.id or "in_memory")
     return engine.analyze()
+
