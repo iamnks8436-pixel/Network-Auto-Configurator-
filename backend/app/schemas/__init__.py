@@ -16,7 +16,6 @@ from app.schemas.untm import (
     LinkType,
 )
 from app.schemas.upload import UploadResponse
-from app.topology.validator import ValidationResult, ValidationIssue, ValidationSeverity
 
 __all__ = [
     "ProjectBase",
@@ -33,7 +32,5 @@ __all__ = [
     "ConnectionModel",
     "LinkType",
     "UploadResponse",
-    "ValidationResult",
-    "ValidationIssue",
-    "ValidationSeverity",
 ]
+

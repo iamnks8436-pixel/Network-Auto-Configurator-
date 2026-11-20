@@ -17,3 +17,4 @@ class ImportTopologyResponse(BaseModel):
     validation_result: ValidationResult = Field(description="Validation results from TopologyValidator")
     warnings: List[str] = Field(default_factory=list, description="Parser and import warnings")
     unsupported_features: List[str] = Field(default_factory=list, description="Unsupported XML structures or tags encountered")
+

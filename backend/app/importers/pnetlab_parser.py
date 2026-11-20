@@ -532,3 +532,4 @@ class PNETLabParser:
             network_count=len(network_metadata),
             connection_count=len(connections),
         )
+
