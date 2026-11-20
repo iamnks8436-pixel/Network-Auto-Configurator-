@@ -12,20 +12,30 @@ import {
   FileText,
   HardDrive,
   Info,
+  Network,
+  ArrowRight,
+  ShieldCheck,
+  ShieldAlert,
+  X,
+  AlertTriangle,
 } from 'lucide-react';
 import type { Project } from '../types/project';
 import type { UploadItem } from '../types/upload';
+import type { ImportTopologyResponse } from '../types/import';
 import { nacApi } from '../api/projects';
 import { uploadApi } from '../api/uploads';
+import { importApi } from '../api/imports';
 
 interface ImportCenterProps {
   currentProject: Project | null;
   onNavigateToNewProject: () => void;
+  onOpenWorkspace?: (project: Project) => void;
 }
 
 export const ImportCenter: React.FC<ImportCenterProps> = ({
   currentProject,
   onNavigateToNewProject,
+  onOpenWorkspace,
 }) => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>(currentProject?.id || '');
@@ -40,19 +50,25 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
   const [uploadSuccess, setUploadSuccess] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Import state
+  const [importingId, setImportingId] = useState<string | null>(null);
+  const [importResult, setImportResult] = useState<ImportTopologyResponse | null>(null);
+  const [showResultModal, setShowResultModal] = useState(false);
+
   // Fetch project list
-  useEffect(() => {
-    const fetchProjects = async () => {
-      try {
-        const list = await nacApi.getProjects();
-        setProjects(list);
-        if (!selectedProjectId && list.length > 0) {
-          setSelectedProjectId(list[0].id);
-        }
-      } catch (err) {
-        console.error('Failed to load projects:', err);
+  const fetchProjects = async () => {
+    try {
+      const list = await nacApi.getProjects();
+      setProjects(list);
+      if (!selectedProjectId && list.length > 0) {
+        setSelectedProjectId(list[0].id);
       }
-    };
+    } catch (err) {
+      console.error('Failed to load projects:', err);
+    }
+  };
+
+  useEffect(() => {
     fetchProjects();
   }, [selectedProjectId]);
 
@@ -156,6 +172,71 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
     }
   };
 
+  const handleImportTopology = async (uploadId: string) => {
+    if (!selectedProjectId) return;
+    setImportingId(uploadId);
+    setUploadError(null);
+
+    try {
+      const res = await importApi.importUploadTopology(selectedProjectId, uploadId, true);
+      setImportResult(res);
+      setShowResultModal(true);
+      // Refresh uploads and projects so updated status and counts show up
+      await fetchUploads(selectedProjectId);
+      await fetchProjects();
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to import PNETLab topology');
+    } finally {
+      setImportingId(null);
+    }
+  };
+
+  const handleNavigateToCanvas = async () => {
+    if (!selectedProjectId || !onOpenWorkspace) return;
+    try {
+      const updatedProject = await nacApi.getProject(selectedProjectId);
+      setShowResultModal(false);
+      onOpenWorkspace(updatedProject);
+    } catch (err) {
+      console.error('Failed to switch to workspace:', err);
+    }
+  };
+
+  const getStatusBadge = (status: string, ext: string) => {
+    const isUnl = ext.toLowerCase() === 'unl';
+
+    if (status === 'imported') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-950/40 border border-emerald-800/40 text-[10px] text-emerald-400 font-semibold">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+          Imported (Active)
+        </span>
+      );
+    }
+    if (status === 'imported_with_warnings') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-950/40 border border-amber-800/40 text-[10px] text-amber-400 font-semibold">
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+          Imported (Warnings)
+        </span>
+      );
+    }
+    if (isUnl) {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-cyan-950/40 border border-cyan-800/40 text-[10px] text-cyan-300">
+          <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
+          Ready to Import
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-zinc-800/40 border border-zinc-700/40 text-[10px] text-zinc-400">
+        <span className="w-1.5 h-1.5 rounded-full bg-zinc-500" />
+        Stored
+      </span>
+    );
+  };
+
   return (
     <div className="p-8 max-w-5xl mx-auto space-y-6">
       {/* Page Header */}
@@ -167,7 +248,7 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
           </div>
           <h2 className="text-xl font-bold text-zinc-100 mt-1">Import Center</h2>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Ingest network topologies from images, PNETLab projects, or Packet Tracer files.
+            Ingest network topologies from PNETLab (.unl) files, images, or Packet Tracer files.
           </p>
         </div>
 
@@ -183,7 +264,7 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name}
+                  {p.name} ({p.device_count} devs)
                 </option>
               ))}
             </select>
@@ -198,15 +279,20 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
         </div>
       </div>
 
-      {/* Scope Limitation Info Banner */}
-      <div className="p-3.5 rounded-xl bg-[#111116] border border-[#22222b] flex items-start gap-3 text-xs">
+      {/* Active Milestone Notice Banner */}
+      <div className="p-4 rounded-xl bg-[#111116] border border-[#22222b] flex items-start gap-3.5 text-xs">
         <Info className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-        <div className="space-y-0.5 text-zinc-400">
-          <p className="font-semibold text-zinc-200 font-mono text-[11px]">
-            Task 02 Scope: Storage & Metadata Recording
-          </p>
+        <div className="space-y-1 text-zinc-400">
+          <div className="flex items-center gap-2">
+            <span className="px-2 py-0.5 rounded bg-cyan-950/50 border border-cyan-800/50 text-[10px] font-mono text-cyan-300 font-bold uppercase">
+              Task 04 Active
+            </span>
+            <span className="font-semibold text-zinc-200 font-mono text-[11px]">
+              PNETLab (.unl) XML Topology Parser & UNTM v1.1.0 Ingestion
+            </span>
+          </div>
           <p className="text-[11px] leading-relaxed">
-            Uploaded network topology files are validated for size and magic headers, sanitized against directory traversal, and safely stored under <code className="text-emerald-400 font-mono">storage/uploads/</code>. Automated parsing of .unl XML and image OCR recognition belong to subsequent milestones.
+            Uploaded PNETLab <code className="text-cyan-400 font-mono">.unl</code> XML files can now be parsed into standardized UNTM topologies. The parser extracts nodes, interfaces, and coordinates, validates network graphs with NetworkX, and maps links into the interactive workspace. Image recognition and Packet Tracer (.pkt) parsing remain scheduled for subsequent milestones.
           </p>
         </div>
       </div>
@@ -238,14 +324,11 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
 
           {/* Accepted Format Pills */}
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            <span className="px-2 py-0.5 rounded bg-purple-950/40 border border-purple-800/40 text-[10px] font-mono text-purple-300">
-              .PNG
+            <span className="px-2 py-0.5 rounded bg-cyan-950/40 border border-cyan-800/40 text-[10px] font-mono text-cyan-300 font-semibold">
+              .UNL (PNETLab XML - Parse Ready)
             </span>
             <span className="px-2 py-0.5 rounded bg-purple-950/40 border border-purple-800/40 text-[10px] font-mono text-purple-300">
-              .JPG / .JPEG
-            </span>
-            <span className="px-2 py-0.5 rounded bg-cyan-950/40 border border-cyan-800/40 text-[10px] font-mono text-cyan-300">
-              .UNL (PNETLab)
+              .PNG / .JPG (Screenshots)
             </span>
             <span className="px-2 py-0.5 rounded bg-blue-950/40 border border-blue-800/40 text-[10px] font-mono text-blue-300">
               .PKT (Packet Tracer)
@@ -363,50 +446,74 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
                   </td>
                 </tr>
               ) : uploads.length > 0 ? (
-                uploads.map((item) => (
-                  <tr key={item.id} className="hover:bg-[#14141b] transition-colors">
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-2.5">
-                        <div className="p-1.5 rounded bg-[#181820] border border-[#23232c]">
-                          {getFileIcon(item.file_extension)}
+                uploads.map((item) => {
+                  const isUnl = item.file_extension.toLowerCase() === 'unl';
+                  const isBusy = importingId === item.id;
+
+                  return (
+                    <tr key={item.id} className="hover:bg-[#14141b] transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-2.5">
+                          <div className="p-1.5 rounded bg-[#181820] border border-[#23232c]">
+                            {getFileIcon(item.file_extension)}
+                          </div>
+                          <div>
+                            <p className="font-semibold text-zinc-200">{item.original_filename}</p>
+                            <p className="text-[10px] text-zinc-500">ID: {item.id.slice(0, 8)}...</p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="font-semibold text-zinc-200">{item.original_filename}</p>
-                          <p className="text-[10px] text-zinc-500">ID: {item.id.slice(0, 8)}...</p>
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <span className="uppercase px-2 py-0.5 rounded bg-[#181820] border border-[#252533] text-[10px] text-zinc-300">
+                          .{item.file_extension}
+                        </span>
+                      </td>
+
+                      <td className="py-3 px-4 text-zinc-400">{formatFileSize(item.file_size)}</td>
+
+                      <td className="py-3 px-4 text-zinc-400">
+                        {new Date(item.created_at).toLocaleString()}
+                      </td>
+
+                      <td className="py-3 px-4">
+                        {getStatusBadge(item.status, item.file_extension)}
+                      </td>
+
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          {isUnl && (
+                            <button
+                              onClick={() => handleImportTopology(item.id)}
+                              disabled={isBusy}
+                              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-[11px] font-semibold transition-colors disabled:opacity-50"
+                            >
+                              {isBusy ? (
+                                <>
+                                  <RefreshCw className="w-3 h-3 animate-spin" />
+                                  <span>Importing...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Network className="w-3 h-3" />
+                                  <span>{item.status === 'imported' ? 'Re-import' : 'Import Topology'}</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+
+                          <button
+                            onClick={() => handleDeleteUpload(item.id)}
+                            title="Delete upload and remove local file"
+                            className="p-1.5 rounded hover:bg-rose-950/40 text-zinc-500 hover:text-rose-400 transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
-                      </div>
-                    </td>
-
-                    <td className="py-3 px-4">
-                      <span className="uppercase px-2 py-0.5 rounded bg-[#181820] border border-[#252533] text-[10px] text-zinc-300">
-                        .{item.file_extension}
-                      </span>
-                    </td>
-
-                    <td className="py-3 px-4 text-zinc-400">{formatFileSize(item.file_size)}</td>
-
-                    <td className="py-3 px-4 text-zinc-400">
-                      {new Date(item.created_at).toLocaleString()}
-                    </td>
-
-                    <td className="py-3 px-4">
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-950/40 border border-emerald-800/40 text-[10px] text-emerald-400">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                        {item.status}
-                      </span>
-                    </td>
-
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        onClick={() => handleDeleteUpload(item.id)}
-                        title="Delete upload and remove local file"
-                        className="p-1.5 rounded hover:bg-rose-950/40 text-zinc-500 hover:text-rose-400 transition-colors"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
                   <td colSpan={6} className="py-10 text-center text-zinc-500">
@@ -420,7 +527,104 @@ export const ImportCenter: React.FC<ImportCenterProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Import Result Summary Modal */}
+      {showResultModal && importResult && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-[#101016] border border-[#242432] rounded-2xl max-w-xl w-full p-6 shadow-2xl space-y-6">
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-3">
+                <div className={`p-2.5 rounded-xl border ${
+                  importResult.validation_result.is_valid
+                    ? 'bg-emerald-950/40 border-emerald-800/40 text-emerald-400'
+                    : 'bg-amber-950/40 border-amber-800/40 text-amber-400'
+                }`}>
+                  {importResult.validation_result.is_valid ? (
+                    <ShieldCheck className="w-6 h-6" />
+                  ) : (
+                    <ShieldAlert className="w-6 h-6" />
+                  )}
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-zinc-100 font-mono">
+                    PNETLab Topology Imported
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Parsed from XML and validated with Universal Network Topology Model
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowResultModal(false)}
+                className="p-1 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-[#1a1a24] transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Topology Statistics Counters */}
+            <div className="grid grid-cols-3 gap-3">
+              <div className="p-3 rounded-xl bg-[#14141c] border border-[#20202c]">
+                <p className="text-[10px] font-mono text-zinc-500 uppercase">Devices Extracted</p>
+                <p className="text-xl font-bold font-mono text-emerald-400 mt-0.5">
+                  {importResult.device_count}
+                </p>
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#14141c] border border-[#20202c]">
+                <p className="text-[10px] font-mono text-zinc-500 uppercase">Links Reconstructed</p>
+                <p className="text-xl font-bold font-mono text-cyan-400 mt-0.5">
+                  {importResult.connection_count}
+                </p>
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#14141c] border border-[#20202c]">
+                <p className="text-[10px] font-mono text-zinc-500 uppercase">Validation</p>
+                <p className={`text-xs font-bold font-mono mt-2 ${
+                  importResult.validation_result.is_valid ? 'text-emerald-400' : 'text-amber-400'
+                }`}>
+                  {importResult.validation_result.is_valid ? '100% Valid' : `${importResult.validation_result.total_warnings} Warnings`}
+                </p>
+              </div>
+            </div>
+
+            {/* Warnings or Unsupported features if present */}
+            {importResult.warnings.length > 0 && (
+              <div className="p-3.5 rounded-xl bg-amber-950/20 border border-amber-800/30 space-y-2 max-h-36 overflow-y-auto">
+                <div className="flex items-center gap-2 text-xs font-mono font-bold text-amber-400">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Parser Warnings ({importResult.warnings.length})</span>
+                </div>
+                <ul className="space-y-1 text-[11px] text-zinc-400 font-mono list-disc list-inside">
+                  {importResult.warnings.map((w, idx) => (
+                    <li key={idx} className="truncate">{w}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Actions */}
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#202028]">
+              <button
+                onClick={() => setShowResultModal(false)}
+                className="px-4 py-2 rounded-lg text-xs font-mono text-zinc-400 hover:text-zinc-200 hover:bg-[#161622] transition-colors"
+              >
+                Close
+              </button>
+
+              {onOpenWorkspace && (
+                <button
+                  onClick={handleNavigateToCanvas}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs font-mono transition-colors shadow-sm"
+                >
+                  <span>Open in Workspace</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
-

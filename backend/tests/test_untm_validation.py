@@ -446,3 +446,4 @@ def test_15_existing_project_compatibility():
     result = validate_topology(model)
     assert result.is_valid is True
     assert result.total_errors == 0
+

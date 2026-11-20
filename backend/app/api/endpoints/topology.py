@@ -31,3 +31,4 @@ def validate_project_topology(project_id: str, db: Session = Depends(get_db)):
         return validate_topology(empty_topo)
 
     return validate_topology(project.topology_data)
+

@@ -105,7 +105,15 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({ project, onProje
 
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
+
+  // Synchronize canvas nodes and edges whenever project or topology_data updates
+  React.useEffect(() => {
+    setNodes(initialNodes);
+    setEdges(initialEdges);
+  }, [initialNodes, initialEdges, setNodes, setEdges]);
+
   const [showJsonModal, setShowJsonModal] = useState(false);
+
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 

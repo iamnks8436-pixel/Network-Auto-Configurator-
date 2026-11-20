@@ -347,3 +347,4 @@ def validate_topology(topology: Union[UNTMTopology, Dict[str, Any]]) -> Validati
     """Convenience function to run topology validation."""
     validator = TopologyValidator(topology)
     return validator.validate()
+

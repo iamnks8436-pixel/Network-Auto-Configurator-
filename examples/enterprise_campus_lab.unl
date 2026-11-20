@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lab id="101" name="Enterprise Multi-Area OSPF Lab" version="1" scripttimeout="300" lock="0">
+  <topology>
+    <nodes>
+      <node id="1" name="R1" type="qemu" template="vios" count="1" image="vios-15.9" ram="1024" cpu="1" ethernet="4" serial="0" console="telnet" left="180" top="160">
+        <interface id="0" name="Gi0/0" type="ethernet" network_id="1"/>
+        <interface id="1" name="Gi0/1" type="ethernet" network_id="2"/>
+      </node>
+      <node id="2" name="R2" type="qemu" template="vios" count="1" image="vios-15.9" ram="1024" cpu="1" ethernet="4" serial="0" console="telnet" left="450" top="160">
+        <interface id="0" name="Gi0/0" type="ethernet" network_id="2"/>
+        <interface id="1" name="Gi0/1" type="ethernet" network_id="3"/>
+        <interface id="2" name="Gi0/2" type="ethernet" network_id="4"/>
+      </node>
+      <node id="3" name="R3" type="qemu" template="vios" count="1" image="vios-15.9" ram="1024" cpu="1" ethernet="4" serial="0" console="telnet" left="720" top="160">
+        <interface id="0" name="Gi0/0" type="ethernet" network_id="4"/>
+        <interface id="1" name="Gi0/1" type="ethernet" network_id="5"/>
+      </node>
+      <node id="4" name="SW2-Root" type="qemu" template="viosl2" count="1" image="viosl2-15.2" ram="1024" cpu="1" ethernet="4" serial="0" console="telnet" left="180" top="300">
+        <interface id="0" name="Gi0/0" type="ethernet" network_id="1"/>
+        <interface id="1" name="Gi0/1" type="ethernet" network_id="6"/>
+      </node>
+      <node id="5" name="SW-Dist" type="qemu" template="viosl2" count="1" image="viosl2-15.2" ram="1024" cpu="1" ethernet="4" serial="0" console="telnet" left="720" top="300">
+        <interface id="0" name="Gi0/0" type="ethernet" network_id="5"/>
+        <interface id="1" name="Gi0/1" type="ethernet" network_id="7"/>
+      </node>
+      <node id="6" name="Server-01" type="docker" template="docker" count="1" image="httpd:latest" ram="512" cpu="1" ethernet="1" console="telnet" left="450" top="320">
+        <interface id="0" name="eth0" type="ethernet" network_id="3"/>
+      </node>
+      <node id="7" name="PC1" type="qemu" template="vpc" count="1" image="vpcs" ram="128" cpu="1" ethernet="1" console="telnet" left="180" top="450">
+        <interface id="0" name="eth0" type="ethernet" network_id="6"/>
+      </node>
+      <node id="8" name="Server-02" type="docker" template="docker" count="1" image="nginx:alpine" ram="512" cpu="1" ethernet="1" console="telnet" left="720" top="450">
+        <interface id="0" name="eth0" type="ethernet" network_id="7"/>
+      </node>
+    </nodes>
+    <networks>
+      <network id="1" type="bridge" name="Net-R1-SW2" left="180" top="230"/>
+      <network id="2" type="bridge" name="Net-R1-R2-Area0" left="315" top="160"/>
+      <network id="3" type="bridge" name="Net-R2-DMZ" left="450" top="240"/>
+      <network id="4" type="bridge" name="Net-R2-R3-Area0" left="585" top="160"/>
+      <network id="5" type="bridge" name="Net-R3-SWDist" left="720" top="230"/>
+      <network id="6" type="bridge" name="Net-SW2-PC1" left="180" top="375"/>
+      <network id="7" type="bridge" name="Net-SW-SRV2" left="720" top="375"/>
+    </networks>
+  </topology>
+</lab>

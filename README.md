@@ -207,16 +207,47 @@ All platforms (Packet Tracer, PNETLab, screenshot analysis, manual design) norma
 
 ---
 
+## PNETLab (.unl) Topology Import Engine (Task 04)
+
+Network Auto-Configurator includes a native, secure PNETLab `.unl` XML parser (`backend/app/importers/pnetlab_parser.py`) and import engine (`backend/app/services/import_service.py`).
+
+### Key Capabilities:
+- **Safe XML Parsing**: Built with `defusedxml` and strict text scanning to block XML Entity Expansion (Billion Laughs) and XXE attacks. Enforces 10 MB payload limits.
+- **Node & Template Mapping**:
+  - `vios`, `cisco_router`, `csr1000v`, `vyos`, `mikrotik` → `router`
+  - `viosl2`, `cisco_switch`, `iol-l2` → `switch_l2`
+  - `nexus`, `nxos`, `layer3-switch` → `switch_l3`
+  - `asav`, `fortinet`, `paloalto`, `pfsense` → `firewall`
+  - `vpc`, `vpcs`, `windows` → `pc_host`
+  - `docker`, `linux`, `ubuntu` → `server`
+  - `cloud`, `internet`, `nat` → `cloud`
+  - Unrecognized templates default deterministically to `unknown` without guessing.
+- **Interconnect Reconstruction**:
+  - Point-to-Point links: Converts 2-endpoint PNETLab networks to direct `ConnectionModel` instances.
+  - Shared Broadcast Segments: Reconstructs pairwise mesh links for multi-endpoint networks with `shared_segment: True` metadata.
+  - Dangling segments: Detected and flagged with informative warnings.
+- **Coordinate Extraction**: Translates PNETLab `left` and `top` canvas positions into UNTM `DevicePosition(x, y)` to preserve original layout.
+- **API Endpoint**:
+  ```http
+  POST /api/projects/{project_id}/uploads/{upload_id}/import?overwrite=true
+  ```
+
+### Example PNETLab Topology:
+A ready-to-test `.unl` topology file is provided at `examples/enterprise_campus_lab.unl`.
+
+---
+
 ## Verification & Testing
 
 To verify the complete test suite:
 
 ```powershell
-# Run backend unit and integration tests
+# Run all backend unit and integration tests (56 tests)
 .\.venv\Scripts\pytest backend\tests
 
 # Run frontend build & typecheck
 cd frontend
 npm run build
 ```
+
 

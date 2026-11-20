@@ -131,6 +131,10 @@ export const App: React.FC = () => {
             <ImportCenter
               currentProject={activeProject}
               onNavigateToNewProject={() => setCurrentTab('new-project')}
+              onOpenWorkspace={(project) => {
+                setActiveProject(project);
+                setCurrentTab('topology');
+              }}
             />
           )}
 

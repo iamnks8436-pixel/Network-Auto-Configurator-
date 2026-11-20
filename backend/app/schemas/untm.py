@@ -236,6 +236,7 @@ class ConnectionModel(BaseModel):
     detection_source: Optional[str] = Field(default="manual")
     confidence_score: Optional[float] = Field(default=None)
     is_unresolved: bool = Field(default=False, description="True if one or both interface endpoints are unknown/unresolved")
+    metadata: Dict[str, Any] = Field(default_factory=dict, description="Platform or custom connection attributes")
 
     # Legacy fields
     target_device_id: Optional[str] = None
