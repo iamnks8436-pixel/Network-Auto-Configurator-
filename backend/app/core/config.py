@@ -32,6 +32,20 @@ class Settings(BaseModel):
     )
     ALLOWED_EXTENSIONS: Set[str] = {"png", "jpg", "jpeg", "unl", "pkt"}
 
+    # Packet Tracer Integration Settings (Task 06)
+    PACKET_TRACER_PATH: str = Field(
+        default_factory=lambda: os.getenv(
+            "PACKET_TRACER_PATH",
+            r"D:\cisco packet\Cisco Packet Tracer 9.0.0\bin\PacketTracer.exe"
+        )
+    )
+    PACKET_TRACER_IPC_PORT: int = Field(
+        default_factory=lambda: int(os.getenv("PACKET_TRACER_IPC_PORT", "39000"))
+    )
+    PACKET_TRACER_LAUNCH_TIMEOUT: int = Field(
+        default_factory=lambda: int(os.getenv("PACKET_TRACER_LAUNCH_TIMEOUT", "15"))
+    )
+
 
 settings = Settings()
 

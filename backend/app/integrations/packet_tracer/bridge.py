@@ -1,0 +1,109 @@
+"""Cisco Packet Tracer 9.0.0 integration bridge orchestrator."""
+from typing import Optional, List
+from datetime import datetime, timezone
+from app.core.config import settings
+from app.core.logging import logger
+from app.integrations.packet_tracer.detector import PacketTracerDetector
+from app.integrations.packet_tracer.process_manager import PacketTracerProcessManager
+from app.integrations.packet_tracer.device_catalog import PacketTracerDeviceCatalog
+from app.schemas.packet_tracer import (
+    PacketTracerStatusResponse,
+    PacketTracerLaunchRequest,
+    PacketTracerLaunchResponse,
+    PacketTracerTerminateRequest,
+    PacketTracerTerminateResponse,
+    PacketTracerCatalogResponse,
+)
+
+
+class PacketTracerBridge:
+    """Core local bridge connecting NAC to Cisco Packet Tracer."""
+
+    def __init__(
+        self,
+        executable_path: Optional[str] = None,
+        default_ipc_port: Optional[int] = None,
+    ):
+        self.executable_path = executable_path or settings.PACKET_TRACER_PATH
+        self.default_ipc_port = default_ipc_port or settings.PACKET_TRACER_IPC_PORT
+        self.detector = PacketTracerDetector(preferred_path=self.executable_path)
+        self.process_manager = PacketTracerProcessManager()
+        self.catalog = PacketTracerDeviceCatalog()
+
+    def get_status(self) -> PacketTracerStatusResponse:
+        """Query aggregate health, installation validity, and running processes."""
+        installation = self.detector.detect()
+        process = self.process_manager.get_process_status(ipc_port=self.default_ipc_port)
+
+        # Determine overall bridge status label
+        if not installation.found or not installation.is_valid:
+            status_label = "not_found"
+        elif process.is_running:
+            status_label = "running"
+        else:
+            status_label = "ready"
+
+        return PacketTracerStatusResponse(
+            status=status_label,
+            bridge_service="cisco-packet-tracer-bridge",
+            installation=installation,
+            process=process,
+            default_configured_path=self.executable_path,
+            timestamp=datetime.now(timezone.utc),
+        )
+
+    def launch(self, req: PacketTracerLaunchRequest) -> PacketTracerLaunchResponse:
+        """Safely launch a Packet Tracer instance."""
+        installation = self.detector.detect()
+        if not installation.found or not installation.is_valid or not installation.path:
+            msg = (
+                f"Packet Tracer installation not found or invalid at '{self.executable_path}'. "
+                f"Ensure Cisco Packet Tracer 9.0.0 is installed."
+            )
+            logger.error(msg)
+            return PacketTracerLaunchResponse(
+                success=False,
+                pid=None,
+                message=msg,
+                ipc_port=req.ipc_port or self.default_ipc_port,
+                launch_time=datetime.now(timezone.utc),
+            )
+
+        port = req.ipc_port or self.default_ipc_port
+        timeout = req.timeout_seconds or settings.PACKET_TRACER_LAUNCH_TIMEOUT
+
+        success, pid, message = self.process_manager.launch(
+            executable_path=installation.path,
+            target_file=req.target_file,
+            ipc_port=port,
+            no_gui=req.no_gui,
+            timeout_seconds=timeout,
+        )
+
+        return PacketTracerLaunchResponse(
+            success=success,
+            pid=pid,
+            message=message,
+            ipc_port=port,
+            launch_time=datetime.now(timezone.utc),
+        )
+
+    def terminate(self, req: PacketTracerTerminateRequest) -> PacketTracerTerminateResponse:
+        """Safely terminate a Packet Tracer instance."""
+        success, pids, message = self.process_manager.terminate(
+            pid=req.pid,
+            force=req.force,
+        )
+        return PacketTracerTerminateResponse(
+            success=success,
+            terminated_pids=pids,
+            message=message,
+        )
+
+    def get_catalog(self) -> PacketTracerCatalogResponse:
+        """Return supported Packet Tracer devices and links."""
+        return self.catalog.get_catalog_response()
+
+
+# Global bridge singleton for reuse across endpoints
+packet_tracer_bridge = PacketTracerBridge()

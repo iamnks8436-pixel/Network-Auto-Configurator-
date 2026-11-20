@@ -298,12 +298,30 @@ Network Auto-Configurator includes a deterministic, graph-based intelligence and
 
 ---
 
+## Cisco Packet Tracer 9.0.0 Local Bridge (Task 06)
+
+NAC includes a modular local integration bridge for **Cisco Packet Tracer 9.0.0** (`bin/PacketTracer.exe`).
+
+### 1. Architecture
+- **Detector (`PacketTracerDetector`)**: Inspects Windows PE header, verifies 64-bit architecture, and safely extracts product version (`9.0.0.810`) via Windows `version.dll` ctypes.
+- **Process Manager (`PacketTracerProcessManager`)**: Manages process lifecycle via detached process groups (`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`), avoiding console hangs; tracks PIDs; monitors OS process lists; and tests TCP IPC socket readiness (port 39000).
+- **Device Catalog (`PacketTracerDeviceCatalog`)**: Maps UNTM v1.1.0 device roles (`router`, `switch_l2`, `switch_l3`, `pc_host`, `server`, `firewall`, `cloud`) to verified Cisco Packet Tracer hardware models (e.g. Cisco 2911, Catalyst 2960-24TT, Catalyst 3560-24PS, PC-PT, Server-PT, ASA 5506-X).
+- **Bridge Orchestrator (`PacketTracerBridge`)**: Unified service layer providing status, safe launch, termination, and catalog lookups.
+
+### 2. API Endpoints
+- `GET /api/packet-tracer/status`: Returns installation detection, version, architecture, running PIDs, and IPC socket listening status.
+- `POST /api/packet-tracer/launch`: Safely launches Packet Tracer with structured options (`target_file`, `ipc_port`, `no_gui`, `timeout_seconds`).
+- `POST /api/packet-tracer/terminate`: Safely terminates Packet Tracer processes.
+- `GET /api/packet-tracer/catalog`: Returns verified hardware models and cable mappings.
+
+---
+
 ## Verification & Testing
 
 To verify the complete test suite:
 
 ```powershell
-# Run all backend unit and integration tests (76 tests)
+# Run all backend unit and integration tests (89 tests)
 .\.venv\Scripts\pytest backend\tests
 
 # Run frontend build & typecheck

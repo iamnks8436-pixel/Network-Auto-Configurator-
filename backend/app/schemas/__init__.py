@@ -16,6 +16,17 @@ from app.schemas.untm import (
     LinkType,
 )
 from app.schemas.upload import UploadResponse
+from app.schemas.packet_tracer import (
+    PacketTracerInstallationStatus,
+    PacketTracerProcessStatus,
+    PacketTracerStatusResponse,
+    PacketTracerLaunchRequest,
+    PacketTracerLaunchResponse,
+    PacketTracerTerminateRequest,
+    PacketTracerTerminateResponse,
+    PacketTracerCatalogResponse,
+    DeviceModelMapping,
+)
 
 __all__ = [
     "ProjectBase",
@@ -32,5 +43,14 @@ __all__ = [
     "ConnectionModel",
     "LinkType",
     "UploadResponse",
+    "PacketTracerInstallationStatus",
+    "PacketTracerProcessStatus",
+    "PacketTracerStatusResponse",
+    "PacketTracerLaunchRequest",
+    "PacketTracerLaunchResponse",
+    "PacketTracerTerminateRequest",
+    "PacketTracerTerminateResponse",
+    "PacketTracerCatalogResponse",
+    "DeviceModelMapping",
 ]
 
