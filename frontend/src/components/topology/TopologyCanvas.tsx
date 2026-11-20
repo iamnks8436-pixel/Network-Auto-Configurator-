@@ -12,6 +12,9 @@ import {
 import type { Connection, Edge, Node } from '@xyflow/react';
 import { NetworkNode } from './custom-nodes/NetworkNode';
 import { ValidationDrawer } from './ValidationDrawer';
+import { IntelligenceDrawer } from './IntelligenceDrawer';
+import { intelligenceApi } from '../../api/intelligence';
+import type { TopologyIntelligenceReport, IntelligenceFinding } from '../../types/intelligence';
 import {
   Save,
   Server,
@@ -26,6 +29,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   AlertTriangle,
+  Sparkles,
 } from 'lucide-react';
 import type { UNTMTopology, DeviceRole, ValidationResult } from '../../types/untm';
 import type { Project } from '../../types/project';
@@ -121,6 +125,12 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({ project, onProje
   const [isValidationOpen, setIsValidationOpen] = useState(false);
   const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
   const [isValidating, setIsValidating] = useState(false);
+
+  // Intelligence Engine State (Task 05)
+  const [isIntelligenceOpen, setIsIntelligenceOpen] = useState(false);
+  const [intelligenceReport, setIntelligenceReport] = useState<TopologyIntelligenceReport | null>(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [selectedFinding, setSelectedFinding] = useState<IntelligenceFinding | null>(null);
 
   const onConnect = useCallback(
     (params: Connection) => setEdges((eds) => addEdge({ ...params, style: { stroke: '#10b981', strokeWidth: 2 } }, eds)),
@@ -229,6 +239,70 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({ project, onProje
       setIsValidating(false);
     }
   };
+
+  const handleAnalyze = async () => {
+    setIsAnalyzing(true);
+    setIsIntelligenceOpen(true);
+    try {
+      if (project?.id) {
+        const report = await intelligenceApi.analyzeProject(project.id);
+        setIntelligenceReport(report);
+      } else {
+        const topo = generateUntmJson();
+        const report = await intelligenceApi.analyzeRawTopology(topo);
+        setIntelligenceReport(report);
+      }
+    } catch (err) {
+      console.error('Intelligence analysis error:', err);
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
+  // Interactive Highlighting for Findings:
+  // When a finding is selected, highlight affected devices & connections, dim the rest.
+  const renderedNodes = useMemo(() => {
+    if (!selectedFinding || selectedFinding.affected_device_ids.length === 0) {
+      return nodes;
+    }
+    const affected = new Set(selectedFinding.affected_device_ids);
+    return nodes.map((node) => {
+      const isHighlighted = affected.has(node.id);
+      return {
+        ...node,
+        className: isHighlighted
+          ? 'ring-4 ring-cyan-400 rounded-2xl shadow-[0_0_25px_rgba(34,211,238,0.7)] scale-105 transition-all duration-200'
+          : 'opacity-30 transition-all duration-200',
+      };
+    });
+  }, [nodes, selectedFinding]);
+
+  const renderedEdges = useMemo(() => {
+    if (!selectedFinding) {
+      return edges;
+    }
+    const affectedDevs = new Set(selectedFinding.affected_device_ids);
+    const affectedConns = new Set(selectedFinding.affected_connection_ids);
+
+    return edges.map((edge) => {
+      const isHighlighted =
+        affectedConns.has(edge.id) ||
+        (affectedDevs.has(edge.source) && affectedDevs.has(edge.target));
+
+      if (isHighlighted) {
+        return {
+          ...edge,
+          style: { stroke: '#22d3ee', strokeWidth: 4, strokeDasharray: '6,6' },
+          animated: true,
+        };
+      }
+      return {
+        ...edge,
+        style: { stroke: '#20202b', strokeWidth: 1, opacity: 0.2 },
+        animated: false,
+      };
+    });
+  }, [edges, selectedFinding]);
 
   const handleSaveToBackend = async () => {
     if (!project) return;
@@ -350,6 +424,36 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({ project, onProje
             )}
           </button>
 
+          {/* Intelligence Engine Trigger Button */}
+          <button
+            onClick={handleAnalyze}
+            disabled={isAnalyzing}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#16161f] hover:bg-[#20202d] border border-[#252536] text-xs font-mono text-zinc-200 transition-colors"
+          >
+            <Sparkles className={`w-3.5 h-3.5 ${isAnalyzing ? 'animate-spin text-cyan-400' : 'text-cyan-400'}`} />
+            <span>Intelligence</span>
+            {intelligenceReport ? (
+              <span
+                className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
+                  intelligenceReport.overall_health_score >= 85
+                    ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-800/40'
+                    : intelligenceReport.overall_health_score >= 70
+                    ? 'bg-cyan-950/80 text-cyan-300 border border-cyan-800/40'
+                    : intelligenceReport.overall_health_score >= 50
+                    ? 'bg-amber-950/80 text-amber-300 border border-amber-800/40'
+                    : 'bg-rose-950/80 text-rose-300 border border-rose-800/40'
+                }`}
+              >
+                {intelligenceReport.overall_health_score}/100
+              </span>
+            ) : (
+              <span className="px-1.5 py-0.2 rounded bg-cyan-950/50 text-cyan-400 text-[10px]">
+                Run
+              </span>
+            )}
+          </button>
+
+
           <button
             onClick={() => setShowJsonModal(true)}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#16161d] hover:bg-[#20202a] border border-[#252530] text-xs font-mono text-zinc-300 transition-colors"
@@ -383,8 +487,8 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({ project, onProje
       {/* Main Flow Canvas */}
       <div className="flex-1 w-full h-full">
         <ReactFlow
-          nodes={nodes}
-          edges={edges}
+          nodes={renderedNodes}
+          edges={renderedEdges}
           onNodesChange={onNodesChange}
           onEdgesChange={onEdgesChange}
           onConnect={onConnect}
@@ -411,6 +515,21 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({ project, onProje
         isValidating={isValidating}
         onRevalidate={handleValidate}
       />
+
+      {/* Slide-over Network Intelligence Drawer (Task 05) */}
+      <IntelligenceDrawer
+        isOpen={isIntelligenceOpen}
+        onClose={() => {
+          setIsIntelligenceOpen(false);
+          setSelectedFinding(null);
+        }}
+        report={intelligenceReport}
+        isAnalyzing={isAnalyzing}
+        onReanalyze={handleAnalyze}
+        selectedFinding={selectedFinding}
+        onSelectFinding={setSelectedFinding}
+      />
+
 
       {/* UNTM JSON Modal */}
       {showJsonModal && (

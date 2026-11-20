@@ -237,17 +237,79 @@ A ready-to-test `.unl` topology file is provided at `examples/enterprise_campus_
 
 ---
 
+## Network Topology Intelligence Engine (Task 05)
+
+Network Auto-Configurator includes a deterministic, graph-based intelligence and diagnostic engine (`backend/app/topology/intelligence/`) powered by NetworkX.
+
+### 1. Analysis Capabilities & Rule Categories
+- **Device Connectivity (`rules/connectivity.py`)**:
+  - `RULE_ISOLATED_DEVICE`: Detects completely isolated devices (degree 0).
+  - `RULE_PARTITIONED_TOPOLOGY`: Detects fragmented network partitions.
+  - `RULE_STUB_INFRASTRUCTURE_DEVICE`: Identifies routers or distribution switches with only a single uplink.
+  - `RULE_UNUSUALLY_HIGH_FANOUT`: Detects over-subscribed aggregation nodes carrying > 70% of network links.
+- **Redundancy & SPOF (`rules/redundancy.py`)**:
+  - `RULE_SINGLE_POINT_OF_FAILURE`: Uses `networkx.articulation_points()` to find critical cut-vertices whose failure splits the network.
+  - `RULE_CRITICAL_BRIDGE_LINK`: Uses `networkx.bridges()` to identify non-leaf links whose loss cuts inter-cluster transit.
+  - `RULE_TRAFFIC_BOTTLENECK_NODE`: Evaluates betweenness centrality ($\ge 0.50$) to locate choke points.
+- **Loops & Link Analysis (`rules/loops.py`)**:
+  - `RULE_L2_SWITCHING_LOOP_RISK`: Identifies closed cycles among Layer 2 switches lacking LACP/STP evidence, warning of broadcast storm hazards.
+  - `RULE_L3_ROUTED_MESH_CYCLE`: Distinguishes routed loops as beneficial dynamic multi-path redundancy (OSPF/BGP).
+  - `RULE_UNBUNDLED_PARALLEL_LINKS`: Flags parallel physical links between the same pair of devices that lack LACP aggregation.
+  - `RULE_SELF_CONNECTION`: Flags physical connections looping back to the same device.
+- **Interfaces & Endpoints (`rules/interfaces.py`)**:
+  - `RULE_INVALID_DEVICE_ENDPOINT`: Flags links referencing non-existent devices.
+  - `RULE_MISSING_INTERFACE_ENDPOINT`: Flags links terminating on undeclared interface ports.
+  - `RULE_DANGLING_UNRESOLVED_LINK`: Identifies links with unresolved interface endpoints.
+  - `RULE_DUPLICATE_INTERFACE_ID`: Detects duplicate interface IDs on a single device.
+  - `RULE_UNCONNECTED_INTERFACES`: Categorizes unused ports (differentiating switch spare capacity from router gaps).
+- **Topology Design (`rules/design.py`)**:
+  - `RULE_DIRECT_HOST_ROUTER_LINK`: Identifies workstations connected directly to core routers instead of access switches.
+  - `RULE_UNKNOWN_DEVICE_ROLE`: Flags devices with unassigned roles.
+  - `RULE_PERIMETER_FIREWALL_ABSENCE`: Notes lack of dedicated security appliances in multi-router networks.
+
+### 2. Deterministic Health Score Formula (0 to 100)
+- **Base Score**: 100
+- **Deductions per Unique Finding**:
+  - `Critical`: -25 points (Network partitions, SPOF on core routers, broken endpoints)
+  - `High`: -15 points (L2 switching loops, SPOF on switches, non-redundant bridges, self-loops)
+  - `Medium`: -8 points (Unbundled parallel links, stub routers, traffic bottlenecks)
+  - `Low`: -3 points (High fan-out, direct host-to-router links, unclassified roles)
+  - `Informational`: 0 points (Routed mesh cycles, spare switch ports, firewall advisory)
+- **Edge Cases**:
+  - Empty topology (0 devices): Score = 0 (`empty_topology`).
+  - Single node (1 device): Score = 50 (`needs_review`).
+- **Rating Tiers**:
+  - 85–100: **Optimal** (Emerald)
+  - 70–84: **Good** (Cyan)
+  - 50–69: **Needs Review** (Amber)
+  - 0–49: **Critical Risks** (Rose)
+
+### 3. API Endpoints
+- `POST /api/projects/{project_id}/analyze`: Analyzes the stored project topology.
+- `POST /api/topology/analyze`: Analyzes an in-memory UNTM topology payload directly.
+
+### 4. Interactive Frontend Highlighting
+- Clicking any finding in the **Intelligence Drawer** highlights the affected devices and connections on the React Flow canvas with a cyan glow while dimming unaffected elements.
+- "Clear Highlight" button returns the canvas to the complete view.
+
+### 5. Known Limitations
+- Analysis is graph-based and deterministic from topology metadata; it does not simulate live packet forwarding or dynamic protocol state.
+- Scores evaluate topological resilience and structural hygiene; they do not guarantee hardware compliance or real-world link bandwidth.
+
+---
+
 ## Verification & Testing
 
 To verify the complete test suite:
 
 ```powershell
-# Run all backend unit and integration tests (56 tests)
+# Run all backend unit and integration tests (76 tests)
 .\.venv\Scripts\pytest backend\tests
 
 # Run frontend build & typecheck
 cd frontend
 npm run build
 ```
+
 
 
