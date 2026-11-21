@@ -14,6 +14,8 @@ from app.integrations.packet_tracer.device_builder import PacketTracerDeviceBuil
 from app.integrations.packet_tracer.build_tracker import build_tracker
 from app.integrations.packet_tracer.link_builder import PacketTracerLinkBuilder
 from app.integrations.packet_tracer.connection_tracker import connection_tracker
+from app.integrations.packet_tracer.configuration_executor import PacketTracerConfigurationExecutor
+from app.integrations.packet_tracer.configuration_tracker import configuration_tracker
 from app.schemas.packet_tracer import (
     PacketTracerStatusResponse,
     PacketTracerLaunchRequest,
@@ -34,6 +36,10 @@ from app.schemas.packet_tracer import (
     PTMPLinkBuildRequest,
     PTMPLinkBuildStatusResponse,
     PTMPLinkBuildCancelResponse,
+    PTMPConfigPreviewResponse,
+    PTMPConfigApplyRequest,
+    PTMPConfigStatusResponse,
+    PTMPConfigCancelResponse,
 )
 
 
@@ -55,6 +61,7 @@ class PacketTracerBridge:
         self.workspace = PacketTracerWorkspaceClient(self.ipc_client)
         self.device_builder = PacketTracerDeviceBuilder(ipc_client=self.ipc_client, tracker=build_tracker)
         self.link_builder = PacketTracerLinkBuilder(ipc_client=self.ipc_client, tracker=connection_tracker)
+        self.configuration_executor = PacketTracerConfigurationExecutor(ipc_client=self.ipc_client, tracker=configuration_tracker)
 
     def get_status(self) -> PacketTracerStatusResponse:
         """Query aggregate health, installation validity, and running processes."""
@@ -210,6 +217,40 @@ class PacketTracerBridge:
     def cancel_link_build(self, project_id: str) -> PTMPLinkBuildCancelResponse:
         """Request cancellation of an active link build."""
         return self.link_builder.cancel_build(project_id=project_id)
+
+    def preview_configuration(
+        self,
+        project_id: str,
+        db: Session,
+        generate_missing_addressing: bool = True,
+        save_to_startup: bool = True,
+    ) -> PTMPConfigPreviewResponse:
+        """Generate network configuration preview for a project."""
+        return self.configuration_executor.preview_configuration(
+            project_id=project_id,
+            db=db,
+            generate_missing_addressing=generate_missing_addressing,
+            save_to_startup=save_to_startup,
+        )
+
+    def apply_configuration(
+        self,
+        project_id: str,
+        req: PTMPConfigApplyRequest,
+        db: Session,
+    ) -> PTMPConfigStatusResponse:
+        """Apply network configuration to Packet Tracer devices."""
+        return self.configuration_executor.execute_configuration(project_id=project_id, req=req, db=db)
+
+    def get_configuration_status(self, project_id: str, db: Session) -> PTMPConfigStatusResponse:
+        """Retrieve network configuration status and logs for a project."""
+        return self.configuration_executor.tracker.get_status(project_id=project_id, db=db)
+
+    def cancel_configuration(self, project_id: str) -> PTMPConfigCancelResponse:
+        """Request cancellation of an active network configuration task."""
+        success = self.configuration_executor.cancel_configuration(project_id=project_id)
+        msg = "Cancellation requested." if success else "No active configuration task found to cancel."
+        return PTMPConfigCancelResponse(success=success, message=msg)
 
 
 # Global bridge singleton for reuse across endpoints

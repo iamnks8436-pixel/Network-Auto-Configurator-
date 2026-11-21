@@ -107,3 +107,4 @@ def get_supported_cable_catalog() -> List[Dict[str, Any]]:
         {"id": "serial", "name": "Serial DCE/DTE", "connect_type": PT_CONNECT_TYPE_SERIAL, "recommended_for": ["wan-serial"]},
         {"id": "auto", "name": "Automatically Choose Connection Type", "connect_type": PT_CONNECT_TYPE_AUTO, "recommended_for": ["generic"]},
     ]
+

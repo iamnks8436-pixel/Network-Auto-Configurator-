@@ -13,6 +13,10 @@ import {
   StopCircle,
   ArrowRight,
   Cable,
+  Settings2,
+  Terminal,
+  ShieldAlert,
+  ChevronRight,
 } from 'lucide-react';
 import type { Project } from '../../types/project';
 import type {
@@ -20,6 +24,8 @@ import type {
   PTMPDeviceBuildStatusResponse,
   PTMPLinkBuildPreviewResponse,
   PTMPLinkBuildStatusResponse,
+  PTMPConfigPreviewResponse,
+  PTMPConfigStatusResponse,
   PTMPIpcStatusResponse,
 } from '../../types/packet_tracer';
 import {
@@ -31,6 +37,10 @@ import {
   executeLinkBuild,
   getLinkBuildStatus,
   cancelLinkBuild,
+  previewConfiguration,
+  applyConfiguration,
+  getConfigurationStatus,
+  cancelConfiguration,
   getIpcStatus,
 } from '../../api/packet_tracer';
 
@@ -47,7 +57,7 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
   project,
   onNavigateToSettings,
 }) => {
-  const [activeTab, setActiveTab] = useState<'devices' | 'links'>('devices');
+  const [activeTab, setActiveTab] = useState<'devices' | 'links' | 'configuration'>('devices');
   const [ipcStatus, setIpcStatus] = useState<PTMPIpcStatusResponse | null>(null);
 
   // Device Creation State (Task 08)
@@ -69,6 +79,20 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
   const [autoCableType, setAutoCableType] = useState<boolean>(true);
   const [retryFailedLinksOnly, setRetryFailedLinksOnly] = useState<boolean>(false);
   const [linkErrorMessage, setLinkErrorMessage] = useState<string | null>(null);
+
+  // Network Configuration State (Task 10)
+  const [configPreview, setConfigPreview] = useState<PTMPConfigPreviewResponse | null>(null);
+  const [configStatus, setConfigStatus] = useState<PTMPConfigStatusResponse | null>(null);
+  const [isLoadingConfigPreview, setIsLoadingConfigPreview] = useState<boolean>(false);
+  const [isExecutingConfig, setIsExecutingConfig] = useState<boolean>(false);
+  const [isCancellingConfig, setIsCancellingConfig] = useState<boolean>(false);
+  const [generateAddressing, setGenerateAddressing] = useState<boolean>(true);
+  const [saveToStartup, setSaveToStartup] = useState<boolean>(true);
+  const [retryFailedConfigOnly, setRetryFailedConfigOnly] = useState<boolean>(false);
+  const [configErrorMessage, setConfigErrorMessage] = useState<string | null>(null);
+  const [selectedDeviceForLogs, setSelectedDeviceForLogs] = useState<string | null>(null);
+  const [showApplyConfirm, setShowApplyConfirm] = useState<boolean>(false);
+  const [configSubTab, setConfigSubTab] = useState<'addressing' | 'routing' | 'vlans' | 'commands'>('addressing');
 
   // Fetch status and device preview
   const fetchStatusAndPreview = useCallback(async () => {
@@ -126,12 +150,44 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
     }
   }, [project?.id]);
 
+  // Fetch config preview
+  const fetchConfigPreview = useCallback(async () => {
+    if (!project?.id) return;
+    setIsLoadingConfigPreview(true);
+    setConfigErrorMessage(null);
+    try {
+      const ipc = await getIpcStatus();
+      setIpcStatus(ipc);
+
+      const cPrev = await previewConfiguration(project.id, {
+        generate_missing_addressing: generateAddressing,
+        save_to_startup: saveToStartup,
+      });
+      setConfigPreview(cPrev);
+
+      try {
+        const pastCStatus = await getConfigurationStatus(project.id);
+        if (pastCStatus && pastCStatus.status !== 'idle') {
+          setConfigStatus(pastCStatus);
+        }
+      } catch {
+        // No past status
+      }
+    } catch (err: any) {
+      console.error('Error fetching configuration preview:', err);
+      setConfigErrorMessage(err.message || 'Failed to generate configuration preview');
+    } finally {
+      setIsLoadingConfigPreview(false);
+    }
+  }, [project?.id, generateAddressing, saveToStartup]);
+
   useEffect(() => {
     if (isOpen && project?.id) {
       fetchStatusAndPreview();
       fetchLinkPreview();
+      fetchConfigPreview();
     }
-  }, [isOpen, project?.id, fetchStatusAndPreview, fetchLinkPreview]);
+  }, [isOpen, project?.id, fetchStatusAndPreview, fetchLinkPreview, fetchConfigPreview]);
 
   // Handle building devices
   const handleStartBuild = async () => {
@@ -145,8 +201,8 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
         retry_failed_only: retryFailedOnly,
       });
       setBuildStatus(response);
-      // Refresh link preview after device creation so devices_ready updates
       fetchLinkPreview();
+      fetchConfigPreview();
     } catch (err: any) {
       console.error('Build execution failed:', err);
       setErrorMessage(err.message || 'Failed to execute device creation');
@@ -182,6 +238,7 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
         retry_failed_only: retryFailedLinksOnly,
       });
       setLinkBuildStatus(response);
+      fetchConfigPreview();
     } catch (err: any) {
       console.error('Link build execution failed:', err);
       setLinkErrorMessage(err.message || 'Failed to execute link creation');
@@ -205,11 +262,49 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
     }
   };
 
+  // Handle applying configuration
+  const handleApplyConfig = async () => {
+    if (!project?.id) return;
+    setShowApplyConfirm(false);
+    setIsExecutingConfig(true);
+    setConfigErrorMessage(null);
+
+    try {
+      const response = await applyConfiguration(project.id, {
+        generate_missing_addressing: generateAddressing,
+        save_to_startup: saveToStartup,
+        retry_failed_only: retryFailedConfigOnly,
+      });
+      setConfigStatus(response);
+    } catch (err: any) {
+      console.error('Configuration execution failed:', err);
+      setConfigErrorMessage(err.message || 'Failed to apply network configuration');
+    } finally {
+      setIsExecutingConfig(false);
+    }
+  };
+
+  // Handle cancel configuration
+  const handleCancelConfig = async () => {
+    if (!project?.id) return;
+    setIsCancellingConfig(true);
+    try {
+      await cancelConfiguration(project.id);
+      const updated = await getConfigurationStatus(project.id);
+      setConfigStatus(updated);
+    } catch (err: any) {
+      console.error('Failed to cancel configuration:', err);
+    } finally {
+      setIsCancellingConfig(false);
+    }
+  };
+
   if (!isOpen) return null;
 
   const isIpcReady = ipcStatus?.state === 'IPC_READY';
   const displayDeviceItems = buildStatus?.devices || preview?.devices || [];
   const displayLinkItems = linkBuildStatus?.links || linkPreview?.links || [];
+  const displayConfigDevices = configStatus?.devices || configPreview?.devices || [];
 
   const getCableBadgeClass = (cableType: string) => {
     switch (cableType.toLowerCase()) {
@@ -232,7 +327,7 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="relative w-full max-w-4xl bg-[#0e0e13] border border-[#242432] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="relative w-full max-w-5xl bg-[#0e0e13] border border-[#242432] rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-[#20202d] bg-[#12121a] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
@@ -242,14 +337,14 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-semibold font-mono text-zinc-100">
-                  Build Topology in Cisco Packet Tracer 9.0.0
+                  Cisco Packet Tracer 9.0.0 Automation Engine
                 </h3>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-800/40 text-emerald-300">
                   PTMP IPC
                 </span>
               </div>
               <p className="text-xs text-zinc-400 mt-0.5">
-                Automatically instantiate network devices and connect cables on the live Packet Tracer canvas.
+                Automatically instantiate devices, connect cables, and apply network configurations in Packet Tracer.
               </p>
             </div>
           </div>
@@ -315,6 +410,23 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
               </span>
             )}
           </button>
+
+          <button
+            onClick={() => setActiveTab('configuration')}
+            className={`flex items-center gap-2 py-3 px-1 border-b-2 text-xs font-mono font-medium transition-colors ${
+              activeTab === 'configuration'
+                ? 'border-emerald-500 text-emerald-400'
+                : 'border-transparent text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Settings2 className="w-3.5 h-3.5" />
+            <span>3. Configuration ({displayConfigDevices.length})</span>
+            {configStatus?.status === 'completed' && (
+              <span className="px-1.5 py-0.2 rounded text-[10px] bg-emerald-950 border border-emerald-800/50 text-emerald-300">
+                Configured
+              </span>
+            )}
+          </button>
         </div>
 
         {/* Modal Content */}
@@ -328,7 +440,7 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                   PTMP IPC Session Not Ready
                 </h4>
                 <p className="text-xs text-amber-300/80 mt-0.5 leading-relaxed">
-                  Cisco Packet Tracer 9.0.0 must be launched and authenticated before creating devices or links.
+                  Cisco Packet Tracer 9.0.0 must be launched and authenticated before creating devices or executing configurations.
                   Open the Settings panel to start Packet Tracer and initiate the authenticated PTMP handshake.
                 </p>
                 {onNavigateToSettings && (
@@ -350,7 +462,6 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
           {/* TAB 1: DEVICES */}
           {activeTab === 'devices' && (
             <>
-              {/* Error Banner */}
               {errorMessage && (
                 <div className="p-3.5 rounded-lg bg-rose-950/40 border border-rose-800/50 flex items-start gap-3">
                   <XCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
@@ -361,10 +472,8 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                 </div>
               )}
 
-              {/* Configuration Bar */}
               <div className="p-4 rounded-lg bg-[#12121a] border border-[#20202c] flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-6">
-                  {/* Auto Rename Toggle */}
                   <label className="flex items-center gap-2 cursor-pointer select-none">
                     <input
                       type="checkbox"
@@ -378,7 +487,6 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                     </span>
                   </label>
 
-                  {/* Retry Failed Only Toggle */}
                   {buildStatus && buildStatus.failed_count > 0 && (
                     <label className="flex items-center gap-2 cursor-pointer select-none">
                       <input
@@ -407,7 +515,6 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                 </div>
               </div>
 
-              {/* Build Progress Status Bar */}
               {buildStatus && (
                 <div className="p-4 rounded-lg bg-[#111118] border border-[#20202c] space-y-3">
                   <div className="flex items-center justify-between text-xs font-mono">
@@ -445,7 +552,6 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Progress Bar */}
                   <div className="w-full bg-[#1c1c28] rounded-full h-2 overflow-hidden flex">
                     <div
                       className="bg-emerald-500 transition-all duration-300"
@@ -473,14 +579,10 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                 </div>
               )}
 
-              {/* Device Mapping & Creation Table */}
               <div className="rounded-lg border border-[#20202c] overflow-hidden bg-[#101017]">
                 <div className="px-4 py-2.5 bg-[#14141d] border-b border-[#20202c] flex items-center justify-between">
                   <span className="text-xs font-mono font-bold text-zinc-300 uppercase">
                     Device Creation Plan ({displayDeviceItems.length} Devices)
-                  </span>
-                  <span className="text-[11px] font-mono text-zinc-500">
-                    Target: Logical Workspace Canvas
                   </span>
                 </div>
 
@@ -515,16 +617,9 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                           </td>
                           <td className="py-2.5 px-4 text-zinc-300">
                             {item.pt_final_name || item.pt_assigned_name ? (
-                              <div className="flex items-center gap-1.5">
-                                {item.pt_assigned_name && item.pt_assigned_name !== item.pt_final_name && (
-                                  <span className="text-zinc-500 line-through text-[11px]">
-                                    {item.pt_assigned_name}
-                                  </span>
-                                )}
-                                <span className="text-emerald-300 font-semibold">
-                                  {item.pt_final_name || item.pt_assigned_name}
-                                </span>
-                              </div>
+                              <span className="text-emerald-300 font-semibold">
+                                {item.pt_final_name || item.pt_assigned_name}
+                              </span>
                             ) : (
                               <span className="text-zinc-600 italic">Not created yet</span>
                             )}
@@ -535,35 +630,14 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                                 <CheckCircle2 className="w-3 h-3" />
                                 Created
                               </span>
-                            ) : item.status === 'creating' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] bg-cyan-950/60 border border-cyan-800/40 text-cyan-300 animate-pulse">
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                                Creating
-                              </span>
-                            ) : item.status === 'failed' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] bg-rose-950/60 border border-rose-800/40 text-rose-300">
-                                <XCircle className="w-3 h-3" />
-                                Failed
-                              </span>
-                            ) : item.status === 'skipped' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] bg-zinc-800 text-zinc-400">
-                                Skipped
-                              </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] bg-[#1a1a24] text-zinc-500">
-                                Pending
+                                {item.status}
                               </span>
                             )}
                           </td>
                         </tr>
                       ))}
-                      {displayDeviceItems.length === 0 && (
-                        <tr>
-                          <td colSpan={6} className="py-8 text-center text-zinc-500">
-                            {isLoadingPreview ? 'Loading build preview...' : 'No devices found in this project.'}
-                          </td>
-                        </tr>
-                      )}
                     </tbody>
                   </table>
                 </div>
@@ -574,7 +648,6 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
           {/* TAB 2: CABLES & LINKS */}
           {activeTab === 'links' && (
             <>
-              {/* Device Not Ready Warning */}
               {linkPreview && !linkPreview.devices_ready && (
                 <div className="p-3.5 rounded-lg bg-amber-950/30 border border-amber-800/50 flex items-start gap-3">
                   <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
@@ -583,8 +656,7 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                       Devices Missing in Packet Tracer
                     </h4>
                     <p className="text-xs text-amber-300/80 mt-0.5 leading-relaxed">
-                      Links cannot be connected because one or more required devices do not exist on the Packet Tracer canvas yet.
-                      Please build devices first.
+                      Links cannot be connected because one or more required devices do not exist on the canvas. Build devices first.
                     </p>
                     <button
                       onClick={() => setActiveTab('devices')}
@@ -597,7 +669,6 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                 </div>
               )}
 
-              {/* Link Error Banner */}
               {linkErrorMessage && (
                 <div className="p-3.5 rounded-lg bg-rose-950/40 border border-rose-800/50 flex items-start gap-3">
                   <XCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
@@ -608,25 +679,8 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                 </div>
               )}
 
-              {/* Warnings Banner */}
-              {linkPreview && linkPreview.warnings.length > 0 && (
-                <div className="p-3 rounded-lg bg-[#14141e] border border-[#222232] space-y-1">
-                  <div className="flex items-center gap-1.5 text-xs font-mono text-amber-300">
-                    <AlertTriangle className="w-3.5 h-3.5" />
-                    <span className="font-semibold">Interface Port Adaptations ({linkPreview.warnings.length}):</span>
-                  </div>
-                  <ul className="list-disc list-inside text-[11px] font-mono text-zinc-400 space-y-0.5 pl-2 max-h-24 overflow-y-auto">
-                    {linkPreview.warnings.map((w, idx) => (
-                      <li key={idx}>{w}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Cable Options Bar */}
               <div className="p-4 rounded-lg bg-[#12121a] border border-[#20202c] flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-6">
-                  {/* Auto Cable Selection */}
                   <label className="flex items-center gap-2 cursor-pointer select-none">
                     <input
                       type="checkbox"
@@ -640,7 +694,6 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                     </span>
                   </label>
 
-                  {/* Retry Failed Links Only Toggle */}
                   {linkBuildStatus && linkBuildStatus.failed_count > 0 && (
                     <label className="flex items-center gap-2 cursor-pointer select-none">
                       <input
@@ -669,83 +722,18 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                 </div>
               </div>
 
-              {/* Link Build Progress Status Bar */}
               {linkBuildStatus && (
                 <div className="p-4 rounded-lg bg-[#111118] border border-[#20202c] space-y-3">
                   <div className="flex items-center justify-between text-xs font-mono">
-                    <div className="flex items-center gap-2">
-                      <span className="text-zinc-400">Cable Build Status:</span>
-                      <span
-                        className={`font-bold px-2 py-0.5 rounded text-[11px] uppercase ${
-                          linkBuildStatus.status === 'completed'
-                            ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-800/40'
-                            : linkBuildStatus.status === 'partial'
-                            ? 'bg-amber-950/80 text-amber-300 border border-amber-800/40'
-                            : linkBuildStatus.status === 'failed'
-                            ? 'bg-rose-950/80 text-rose-300 border border-rose-800/40'
-                            : linkBuildStatus.status === 'cancelled'
-                            ? 'bg-zinc-800 text-zinc-300'
-                            : 'bg-cyan-950/80 text-cyan-300 border border-cyan-800/40 animate-pulse'
-                        }`}
-                      >
-                        {linkBuildStatus.status}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-3 text-zinc-400">
-                      <span>
-                        Connected: <strong className="text-emerald-400">{linkBuildStatus.created_count}</strong>
-                      </span>
-                      {linkBuildStatus.failed_count > 0 && (
-                        <span>
-                          Failed: <strong className="text-rose-400">{linkBuildStatus.failed_count}</strong>
-                        </span>
-                      )}
-                      <span>
-                        Total: <strong className="text-zinc-200">{linkBuildStatus.total_links}</strong>
-                      </span>
-                    </div>
+                    <span className="text-zinc-400">
+                      Connected: <strong className="text-emerald-400">{linkBuildStatus.created_count}</strong> / {linkBuildStatus.total_links}
+                    </span>
                   </div>
-
-                  {/* Progress Bar */}
-                  <div className="w-full bg-[#1c1c28] rounded-full h-2 overflow-hidden flex">
-                    <div
-                      className="bg-emerald-500 transition-all duration-300"
-                      style={{
-                        width: `${
-                          linkBuildStatus.total_links > 0
-                            ? (linkBuildStatus.created_count / linkBuildStatus.total_links) * 100
-                            : 0
-                        }%`,
-                      }}
-                    />
-                    <div
-                      className="bg-rose-500 transition-all duration-300"
-                      style={{
-                        width: `${
-                          linkBuildStatus.total_links > 0
-                            ? (linkBuildStatus.failed_count / linkBuildStatus.total_links) * 100
-                            : 0
-                        }%`,
-                      }}
-                    />
-                  </div>
-
                   <p className="text-xs text-zinc-400 font-mono">{linkBuildStatus.message}</p>
                 </div>
               )}
 
-              {/* Cable Mapping Table */}
               <div className="rounded-lg border border-[#20202c] overflow-hidden bg-[#101017]">
-                <div className="px-4 py-2.5 bg-[#14141d] border-b border-[#20202c] flex items-center justify-between">
-                  <span className="text-xs font-mono font-bold text-zinc-300 uppercase">
-                    Cable & Link Connection Plan ({displayLinkItems.length} Connections)
-                  </span>
-                  <span className="text-[11px] font-mono text-zinc-500">
-                    Source Endpoint &harr; Destination Endpoint
-                  </span>
-                </div>
-
                 <div className="overflow-x-auto max-h-64 overflow-y-auto">
                   <table className="w-full text-left border-collapse text-xs font-mono">
                     <thead>
@@ -765,20 +753,14 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                             <span className="text-zinc-500 mx-1">:</span>
                             <span className="text-zinc-300">{item.source_port}</span>
                           </td>
-                          <td className="py-2.5 px-4 text-center text-zinc-500">
-                            &harr;
-                          </td>
+                          <td className="py-2.5 px-4 text-center text-zinc-500">&harr;</td>
                           <td className="py-2.5 px-4 text-zinc-200">
                             <span className="font-semibold text-emerald-400">{item.dest_dev_name}</span>
                             <span className="text-zinc-500 mx-1">:</span>
                             <span className="text-zinc-300">{item.dest_port}</span>
                           </td>
                           <td className="py-2.5 px-4">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold border ${getCableBadgeClass(
-                                item.cable_type
-                              )}`}
-                            >
+                            <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold border ${getCableBadgeClass(item.cable_type)}`}>
                               {item.cable_type}
                             </span>
                           </td>
@@ -788,38 +770,14 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                                 <CheckCircle2 className="w-3 h-3" />
                                 Connected
                               </span>
-                            ) : item.status === 'creating' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] bg-cyan-950/60 border border-cyan-800/40 text-cyan-300 animate-pulse">
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                                Connecting
-                              </span>
-                            ) : item.status === 'failed' ? (
-                              <span
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] bg-rose-950/60 border border-rose-800/40 text-rose-300"
-                                title={item.error_message || 'Failed to create link'}
-                              >
-                                <XCircle className="w-3 h-3" />
-                                Failed
-                              </span>
-                            ) : item.status === 'skipped' ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] bg-zinc-800 text-zinc-400">
-                                Skipped
-                              </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] bg-[#1a1a24] text-zinc-500">
-                                Pending
+                                {item.status}
                               </span>
                             )}
                           </td>
                         </tr>
                       ))}
-                      {displayLinkItems.length === 0 && (
-                        <tr>
-                          <td colSpan={5} className="py-8 text-center text-zinc-500">
-                            {isLoadingLinkPreview ? 'Loading cable preview...' : 'No connections found in this project.'}
-                          </td>
-                        </tr>
-                      )}
                     </tbody>
                   </table>
                 </div>
@@ -827,9 +785,415 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
             </>
           )}
 
+          {/* TAB 3: NETWORK CONFIGURATION (TASK 10) */}
+          {activeTab === 'configuration' && (
+            <>
+              {/* Readiness Checks */}
+              {configPreview && (!configPreview.devices_ready || !configPreview.links_ready) && (
+                <div className="p-3.5 rounded-lg bg-amber-950/30 border border-amber-800/50 flex items-start gap-3">
+                  <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <h4 className="text-xs font-semibold text-amber-200">
+                      Topology Build Incomplete
+                    </h4>
+                    <p className="text-xs text-amber-300/80 mt-0.5 leading-relaxed">
+                      Before applying network configurations (IPs, VLANs, Static Routes), both devices and cable links must be created on the Packet Tracer canvas.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Error Banner */}
+              {configErrorMessage && (
+                <div className="p-3.5 rounded-lg bg-rose-950/40 border border-rose-800/50 flex items-start gap-3">
+                  <XCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <h4 className="text-xs font-semibold text-rose-200">Configuration Error</h4>
+                    <p className="text-xs text-rose-300/90 mt-0.5 font-mono">{configErrorMessage}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Warnings Callout */}
+              {configPreview && configPreview.warnings.length > 0 && (
+                <div className="p-3 rounded-lg bg-[#14141e] border border-[#222232] space-y-1">
+                  <div className="flex items-center gap-1.5 text-xs font-mono text-cyan-300">
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    <span className="font-semibold">Planning Notices & Addressing Info:</span>
+                  </div>
+                  <ul className="list-disc list-inside text-[11px] font-mono text-zinc-400 space-y-0.5 pl-2 max-h-20 overflow-y-auto">
+                    {configPreview.warnings.map((w, idx) => (
+                      <li key={idx}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Options Bar */}
+              <div className="p-4 rounded-lg bg-[#12121a] border border-[#20202c] flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-6">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={generateAddressing}
+                      onChange={(e) => setGenerateAddressing(e.target.checked)}
+                      disabled={isExecutingConfig}
+                      className="rounded bg-[#1a1a24] border-[#2e2e40] text-emerald-500 focus:ring-0"
+                    />
+                    <span className="text-xs text-zinc-300 font-mono">
+                      Generate Structured Subnet Plan (if UNTM lacks IPs)
+                    </span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={saveToStartup}
+                      onChange={(e) => setSaveToStartup(e.target.checked)}
+                      disabled={isExecutingConfig}
+                      className="rounded bg-[#1a1a24] border-[#2e2e40] text-emerald-500 focus:ring-0"
+                    />
+                    <span className="text-xs text-zinc-300 font-mono">
+                      Save to NVRAM (write memory)
+                    </span>
+                  </label>
+
+                  {configStatus && configStatus.failed_count > 0 && (
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={retryFailedConfigOnly}
+                        onChange={(e) => setRetryFailedConfigOnly(e.target.checked)}
+                        disabled={isExecutingConfig}
+                        className="rounded bg-[#1a1a24] border-[#2e2e40] text-emerald-500 focus:ring-0"
+                      />
+                      <span className="text-xs text-zinc-300 font-mono">
+                        Retry Failed Devices Only ({configStatus.failed_count})
+                      </span>
+                    </label>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={fetchConfigPreview}
+                    disabled={isLoadingConfigPreview || isExecutingConfig}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#181822] hover:bg-[#20202e] border border-[#262636] text-xs font-mono text-zinc-300 transition-colors disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLoadingConfigPreview ? 'animate-spin' : ''}`} />
+                    <span>Refresh Plan</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Progress Status Bar */}
+              {configStatus && (
+                <div className="p-4 rounded-lg bg-[#111118] border border-[#20202c] space-y-3">
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <div className="flex items-center gap-2">
+                      <span className="text-zinc-400">Configuration Status:</span>
+                      <span
+                        className={`font-bold px-2 py-0.5 rounded text-[11px] uppercase ${
+                          configStatus.status === 'completed'
+                            ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-800/40'
+                            : configStatus.status === 'partial'
+                            ? 'bg-amber-950/80 text-amber-300 border border-amber-800/40'
+                            : configStatus.status === 'failed'
+                            ? 'bg-rose-950/80 text-rose-300 border border-rose-800/40'
+                            : configStatus.status === 'cancelled'
+                            ? 'bg-zinc-800 text-zinc-300'
+                            : 'bg-cyan-950/80 text-cyan-300 border border-cyan-800/40 animate-pulse'
+                        }`}
+                      >
+                        {configStatus.status}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-3 text-zinc-400">
+                      <span>
+                        Configured: <strong className="text-emerald-400">{configStatus.configured_count}</strong>
+                      </span>
+                      {configStatus.failed_count > 0 && (
+                        <span>
+                          Failed: <strong className="text-rose-400">{configStatus.failed_count}</strong>
+                        </span>
+                      )}
+                      <span>
+                        Total: <strong className="text-zinc-200">{configStatus.total_devices}</strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="w-full bg-[#1c1c28] rounded-full h-2 overflow-hidden flex">
+                    <div
+                      className="bg-emerald-500 transition-all duration-300"
+                      style={{
+                        width: `${
+                          configStatus.total_devices > 0
+                            ? (configStatus.configured_count / configStatus.total_devices) * 100
+                            : 0
+                        }%`,
+                      }}
+                    />
+                    <div
+                      className="bg-rose-500 transition-all duration-300"
+                      style={{
+                        width: `${
+                          configStatus.total_devices > 0
+                            ? (configStatus.failed_count / configStatus.total_devices) * 100
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+
+                  <p className="text-xs text-zinc-400 font-mono">{configStatus.message}</p>
+                </div>
+              )}
+
+              {/* Sub-Tabs for Configuration Views */}
+              <div className="border-b border-[#20202d] flex items-center gap-3 text-xs font-mono">
+                <button
+                  onClick={() => setConfigSubTab('addressing')}
+                  className={`pb-2 px-1 border-b-2 font-medium transition-colors ${
+                    configSubTab === 'addressing'
+                      ? 'border-emerald-500 text-emerald-400'
+                      : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  IPv4 Addressing Table
+                </button>
+                <button
+                  onClick={() => setConfigSubTab('routing')}
+                  className={`pb-2 px-1 border-b-2 font-medium transition-colors ${
+                    configSubTab === 'routing'
+                      ? 'border-emerald-500 text-emerald-400'
+                      : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Static Routing Table
+                </button>
+                <button
+                  onClick={() => setConfigSubTab('vlans')}
+                  className={`pb-2 px-1 border-b-2 font-medium transition-colors ${
+                    configSubTab === 'vlans'
+                      ? 'border-emerald-500 text-emerald-400'
+                      : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  VLAN & Port Modes
+                </button>
+                <button
+                  onClick={() => setConfigSubTab('commands')}
+                  className={`pb-2 px-1 border-b-2 font-medium transition-colors ${
+                    configSubTab === 'commands'
+                      ? 'border-emerald-500 text-emerald-400'
+                      : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  Cisco IOS CLI & Logs
+                </button>
+              </div>
+
+              {/* Sub-Tab 1: IPv4 Addressing Table */}
+              {configSubTab === 'addressing' && (
+                <div className="rounded-lg border border-[#20202c] overflow-hidden bg-[#101017]">
+                  <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-xs font-mono">
+                      <thead>
+                        <tr className="border-b border-[#1c1c28] text-zinc-400 bg-[#12121a]">
+                          <th className="py-2.5 px-4 font-normal">Device</th>
+                          <th className="py-2.5 px-4 font-normal">Port</th>
+                          <th className="py-2.5 px-4 font-normal">IPv4 Address</th>
+                          <th className="py-2.5 px-4 font-normal">Subnet Mask</th>
+                          <th className="py-2.5 px-4 font-normal">Default Gateway</th>
+                          <th className="py-2.5 px-4 font-normal">Mode</th>
+                          <th className="py-2.5 px-4 font-normal text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#1a1a24]">
+                        {displayConfigDevices.flatMap((dev) =>
+                          dev.interfaces.map((ifc, idx) => (
+                            <tr key={`${dev.untm_device_id}_${idx}`} className="hover:bg-[#14141e] transition-colors">
+                              <td className="py-2 px-4 text-emerald-400 font-semibold">{dev.pt_device_name}</td>
+                              <td className="py-2 px-4 text-zinc-200">{ifc.port_name}</td>
+                              <td className="py-2 px-4 text-cyan-300 font-bold">{ifc.ip_address || '—'}</td>
+                              <td className="py-2 px-4 text-zinc-400">{ifc.subnet_mask || '—'}</td>
+                              <td className="py-2 px-4 text-zinc-300">{dev.default_gateway || '—'}</td>
+                              <td className="py-2 px-4">
+                                <span className="px-1.5 py-0.2 rounded text-[10px] bg-[#181824] border border-[#282838] text-zinc-400 uppercase">
+                                  {ifc.port_mode || 'routed'}
+                                </span>
+                              </td>
+                              <td className="py-2 px-4 text-right">
+                                {ifc.operational_status === 'up' ? (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] bg-emerald-950/60 border border-emerald-800/40 text-emerald-300">
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    up/up
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] bg-[#1a1a24] text-zinc-500">
+                                    {ifc.status}
+                                  </span>
+                                )}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Sub-Tab 2: Static Routing Table */}
+              {configSubTab === 'routing' && (
+                <div className="rounded-lg border border-[#20202c] overflow-hidden bg-[#101017]">
+                  <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-xs font-mono">
+                      <thead>
+                        <tr className="border-b border-[#1c1c28] text-zinc-400 bg-[#12121a]">
+                          <th className="py-2.5 px-4 font-normal">Router</th>
+                          <th className="py-2.5 px-4 font-normal">Destination Network</th>
+                          <th className="py-2.5 px-4 font-normal">Subnet Mask</th>
+                          <th className="py-2.5 px-4 font-normal">Next-Hop IP</th>
+                          <th className="py-2.5 px-4 font-normal">Description</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#1a1a24]">
+                        {displayConfigDevices
+                          .filter((d) => d.static_routes.length > 0)
+                          .flatMap((dev) =>
+                            dev.static_routes.map((rt, idx) => (
+                              <tr key={`${dev.untm_device_id}_rt_${idx}`} className="hover:bg-[#14141e] transition-colors">
+                                <td className="py-2 px-4 text-emerald-400 font-semibold">{dev.pt_device_name}</td>
+                                <td className="py-2 px-4 text-cyan-300 font-bold">{rt.network}</td>
+                                <td className="py-2 px-4 text-zinc-400">{rt.subnet_mask}</td>
+                                <td className="py-2 px-4 text-emerald-300 font-semibold">{rt.next_hop}</td>
+                                <td className="py-2 px-4 text-zinc-500">{rt.description || 'Static Route'}</td>
+                              </tr>
+                            ))
+                          )}
+                        {displayConfigDevices.every((d) => d.static_routes.length === 0) && (
+                          <tr>
+                            <td colSpan={5} className="py-6 text-center text-zinc-500">
+                              No static routes required for this topology.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Sub-Tab 3: VLANs & Ports */}
+              {configSubTab === 'vlans' && (
+                <div className="rounded-lg border border-[#20202c] overflow-hidden bg-[#101017]">
+                  <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-xs font-mono">
+                      <thead>
+                        <tr className="border-b border-[#1c1c28] text-zinc-400 bg-[#12121a]">
+                          <th className="py-2.5 px-4 font-normal">Switch</th>
+                          <th className="py-2.5 px-4 font-normal">VLAN ID</th>
+                          <th className="py-2.5 px-4 font-normal">VLAN Name</th>
+                          <th className="py-2.5 px-4 font-normal">Assigned Ports</th>
+                          <th className="py-2.5 px-4 font-normal">Management SVI</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#1a1a24]">
+                        {displayConfigDevices
+                          .filter((d) => d.vlans.length > 0)
+                          .map((dev) => (
+                            <tr key={dev.untm_device_id} className="hover:bg-[#14141e] transition-colors">
+                              <td className="py-2.5 px-4 text-emerald-400 font-semibold">{dev.pt_device_name}</td>
+                              <td className="py-2.5 px-4 text-cyan-300 font-bold">
+                                {dev.vlans.map((v) => v.vlan_id).join(', ')}
+                              </td>
+                              <td className="py-2.5 px-4 text-zinc-300">
+                                {dev.vlans.map((v) => v.name).join(', ')}
+                              </td>
+                              <td className="py-2.5 px-4 text-zinc-300">
+                                {dev.interfaces
+                                  .filter((i) => i.port_mode === 'access' || i.port_mode === 'trunk')
+                                  .map((i) => `${i.port_name} (${i.port_mode})`)
+                                  .join(', ') || 'Default Ports'}
+                              </td>
+                              <td className="py-2.5 px-4 text-emerald-300">
+                                {dev.interfaces.find((i) => i.port_mode === 'svi_management')?.ip_address || '—'}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* Sub-Tab 4: Cisco IOS CLI & Output Logs */}
+              {configSubTab === 'commands' && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 h-64">
+                  <div className="rounded-lg border border-[#20202c] bg-[#101017] p-2 overflow-y-auto space-y-1">
+                    <span className="text-[11px] font-mono text-zinc-400 font-bold uppercase px-2 py-1 block">
+                      Target Devices
+                    </span>
+                    {displayConfigDevices.map((dev) => (
+                      <button
+                        key={dev.untm_device_id}
+                        onClick={() => setSelectedDeviceForLogs(dev.untm_device_id)}
+                        className={`w-full text-left px-2.5 py-1.5 rounded text-xs font-mono flex items-center justify-between transition-colors ${
+                          selectedDeviceForLogs === dev.untm_device_id
+                            ? 'bg-emerald-950/60 border border-emerald-800/40 text-emerald-300'
+                            : 'hover:bg-[#14141e] text-zinc-300'
+                        }`}
+                      >
+                        <span className="font-semibold">{dev.pt_device_name}</span>
+                        <ChevronRight className="w-3.5 h-3.5 text-zinc-500" />
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="md:col-span-2 rounded-lg border border-[#20202c] bg-[#0c0c11] p-3 overflow-y-auto font-mono text-[11px]">
+                    {selectedDeviceForLogs ? (
+                      (() => {
+                        const dev = displayConfigDevices.find((d) => d.untm_device_id === selectedDeviceForLogs);
+                        if (!dev) return null;
+                        return (
+                          <div className="space-y-3">
+                            <div>
+                              <span className="text-zinc-400 font-bold block mb-1">
+                                IOS Command Sequence ({dev.commands.length} commands):
+                              </span>
+                              <pre className="p-2 rounded bg-[#12121a] border border-[#1e1e28] text-emerald-400 overflow-x-auto">
+                                {dev.commands.join('\n') || '# No IOS commands required'}
+                              </pre>
+                            </div>
+
+                            {dev.output_logs && dev.output_logs.length > 0 && (
+                              <div>
+                                <span className="text-zinc-400 font-bold block mb-1">Packet Tracer Execution Output:</span>
+                                <pre className="p-2 rounded bg-[#12121a] border border-[#1e1e28] text-cyan-300 overflow-x-auto whitespace-pre-wrap">
+                                  {dev.output_logs.join('\n')}
+                                </pre>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()
+                    ) : (
+                      <div className="h-full flex items-center justify-center text-zinc-500">
+                        Select a device on the left to inspect its CLI command blueprint.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
           {/* Scope Note Banner */}
           <div className="p-3 rounded-lg bg-[#14141d] border border-[#222230] text-[11px] font-mono text-zinc-400">
-            <span className="text-zinc-200 font-semibold">Scope Boundary (Task 09):</span> Physical and logical cable linking only. Interface IP assignment, VLAN tagging, trunking, routing protocols, and CLI configurations are strictly isolated to upcoming tasks.
+            <span className="text-zinc-200 font-semibold">Scope Boundary (Task 10):</span> IPv4 addressing, VLAN assignment, host gateway configuration, and static routing. Dynamic routing protocols (OSPF, EIGRP, BGP), DHCP automation, and ACLs are strictly reserved for subsequent tasks.
           </div>
         </div>
 
@@ -843,7 +1207,7 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
           </button>
 
           <div className="flex items-center gap-3">
-            {activeTab === 'devices' ? (
+            {activeTab === 'devices' && (
               <>
                 {isExecuting && (
                   <button
@@ -878,7 +1242,9 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                   )}
                 </button>
               </>
-            ) : (
+            )}
+
+            {activeTab === 'links' && (
               <>
                 {isExecutingLinks && (
                   <button
@@ -919,8 +1285,95 @@ export const PacketTracerBuildModal: React.FC<PacketTracerBuildModalProps> = ({
                 </button>
               </>
             )}
+
+            {activeTab === 'configuration' && (
+              <>
+                {isExecutingConfig && (
+                  <button
+                    onClick={handleCancelConfig}
+                    disabled={isCancellingConfig}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-mono text-zinc-200 transition-colors"
+                  >
+                    <StopCircle className="w-4 h-4 text-rose-400" />
+                    <span>{isCancellingConfig ? 'Cancelling...' : 'Cancel Configuration'}</span>
+                  </button>
+                )}
+
+                <button
+                  onClick={() => setShowApplyConfirm(true)}
+                  disabled={
+                    !isIpcReady ||
+                    isExecutingConfig ||
+                    displayConfigDevices.length === 0 ||
+                    (configPreview !== null && (!configPreview.devices_ready || !configPreview.links_ready))
+                  }
+                  className="flex items-center gap-2 px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-zinc-800 disabled:text-zinc-600 text-xs font-mono font-bold text-white shadow-lg shadow-emerald-950/40 transition-all"
+                >
+                  {isExecutingConfig ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Applying Configuration...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Terminal className="w-4 h-4 text-emerald-200" />
+                      <span>
+                        {configStatus && configStatus.status === 'completed'
+                          ? 'Reapply Configuration'
+                          : 'Apply Network Configuration'}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </>
+            )}
           </div>
         </div>
+
+        {/* Confirmation Modal */}
+        {showApplyConfirm && (
+          <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+            <div className="w-full max-w-md bg-[#12121a] border border-[#2c2c3c] rounded-xl p-5 space-y-4 shadow-2xl">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-amber-950/60 border border-amber-700/50 flex items-center justify-center text-amber-400">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm font-semibold font-mono text-zinc-100">
+                    Apply Network Configuration
+                  </h4>
+                  <span className="text-xs text-zinc-400">Confirmation Required</span>
+                </div>
+              </div>
+
+              <p className="text-xs text-zinc-300 font-mono leading-relaxed">
+                This will execute Cisco IOS CLI commands across routers and switches, and apply IPv4 configurations to end hosts in the running Cisco Packet Tracer session.
+              </p>
+
+              <div className="p-3 rounded bg-[#161622] border border-[#222232] text-xs font-mono text-zinc-400 space-y-1">
+                <div>* Target Devices: <strong>{displayConfigDevices.length}</strong></div>
+                <div>* Write Memory: <strong>{saveToStartup ? 'Yes' : 'No'}</strong></div>
+                <div>* Addressing Plan: <strong>{generateAddressing ? 'Auto-Structured' : 'Manual'}</strong></div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  onClick={() => setShowApplyConfirm(false)}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#1a1a24] hover:bg-[#222232] text-xs font-mono text-zinc-300 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleApplyConfig}
+                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-mono font-bold text-white transition-colors"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Confirm & Apply</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

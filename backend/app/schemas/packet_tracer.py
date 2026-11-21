@@ -262,3 +262,92 @@ class PTMPLinkBuildCancelResponse(BaseModel):
     message: str
 
 
+# ==============================================================================
+# TASK 10: Automatic Network Configuration Schemas
+# ==============================================================================
+
+class PTMPInterfaceConfigItem(BaseModel):
+    """Configuration planned or applied to an individual device interface."""
+    port_name: str
+    untm_name: Optional[str] = None
+    ip_address: Optional[str] = None
+    subnet_mask: Optional[str] = None
+    prefix_len: Optional[int] = None
+    vlan_id: Optional[int] = None
+    port_mode: Optional[str] = Field(None, description="'access', 'trunk', or 'routed'")
+    status: str = Field("pending", description="'pending', 'configuring', 'success', 'failed', 'skipped'")
+    error_message: Optional[str] = None
+    operational_status: Optional[str] = Field("unknown", description="'up', 'down', 'unknown'")
+
+
+class PTMPStaticRouteItem(BaseModel):
+    """A static routing entry planned or installed on a router."""
+    network: str
+    subnet_mask: str
+    next_hop: str
+    description: Optional[str] = None
+    status: str = Field("pending", description="'pending', 'success', 'failed'")
+
+
+class PTMPDeviceConfigPlan(BaseModel):
+    """Aggregated network configuration blueprint and execution state for a single device."""
+    untm_device_id: str
+    pt_device_name: str
+    hostname: str
+    device_role: str
+    model_name: str
+    is_cisco_ios: bool = True
+    is_end_host: bool = False
+    interfaces: List[PTMPInterfaceConfigItem] = Field(default_factory=list)
+    static_routes: List[PTMPStaticRouteItem] = Field(default_factory=list)
+    vlans: List[Dict[str, Any]] = Field(default_factory=list)
+    default_gateway: Optional[str] = None
+    commands: List[str] = Field(default_factory=list, description="IOS CLI command sequence")
+    status: str = Field("pending", description="'pending', 'configuring', 'success', 'failed', 'skipped'")
+    error_message: Optional[str] = None
+    output_logs: List[str] = Field(default_factory=list, description="Raw CLI output from Packet Tracer")
+
+
+class PTMPConfigPreviewResponse(BaseModel):
+    """Preview of network configuration before applying changes to Cisco Packet Tracer."""
+    project_id: str
+    project_name: str
+    ipc_ready: bool
+    devices_ready: bool
+    links_ready: bool
+    total_devices: int
+    addressing_generated: bool
+    devices: List[PTMPDeviceConfigPlan]
+    warnings: List[str] = Field(default_factory=list)
+
+
+class PTMPConfigApplyRequest(BaseModel):
+    """Execution options for applying network configuration."""
+    generate_missing_addressing: bool = Field(True, description="Generate structured addressing plan if source UNTM lacks IPs")
+    save_to_startup: bool = Field(True, description="Execute 'write memory' on Cisco IOS devices after configuration")
+    device_ids: Optional[List[str]] = Field(None, description="Subset of UNTM device IDs to configure; configures all if omitted")
+    retry_failed_only: bool = Field(False, description="Only apply configuration to devices that previously failed")
+
+
+class PTMPConfigStatusResponse(BaseModel):
+    """Execution lifecycle and per-device status of a Packet Tracer network configuration task."""
+    project_id: str
+    config_id: str
+    status: str = Field(..., description="'idle', 'configuring', 'completed', 'partial', 'failed', 'cancelled'")
+    total_devices: int
+    configured_count: int
+    failed_count: int
+    skipped_count: int
+    devices: List[PTMPDeviceConfigPlan]
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    message: str
+
+
+class PTMPConfigCancelResponse(BaseModel):
+    """Response returned upon requesting cancellation of an active configuration process."""
+    success: bool
+    message: str
+
+
+

@@ -22,6 +22,10 @@ import type {
   PTMPLinkBuildRequest,
   PTMPLinkBuildStatusResponse,
   PTMPLinkBuildCancelResponse,
+  PTMPConfigPreviewResponse,
+  PTMPConfigApplyRequest,
+  PTMPConfigStatusResponse,
+  PTMPConfigCancelResponse,
 } from '../types/packet_tracer';
 
 const BASE_PREFIX = '/api/packet-tracer';
@@ -163,5 +167,51 @@ export const cancelLinkBuild = async (
     }
   );
 };
+
+export const previewConfiguration = async (
+  projectId: string,
+  req: PTMPConfigApplyRequest = {}
+): Promise<PTMPConfigPreviewResponse> => {
+  return apiFetch<PTMPConfigPreviewResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/configure/preview`,
+    {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }
+  );
+};
+
+export const applyConfiguration = async (
+  projectId: string,
+  req: PTMPConfigApplyRequest = {}
+): Promise<PTMPConfigStatusResponse> => {
+  return apiFetch<PTMPConfigStatusResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/configure/apply`,
+    {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }
+  );
+};
+
+export const getConfigurationStatus = async (
+  projectId: string
+): Promise<PTMPConfigStatusResponse> => {
+  return apiFetch<PTMPConfigStatusResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/configure/status`
+  );
+};
+
+export const cancelConfiguration = async (
+  projectId: string
+): Promise<PTMPConfigCancelResponse> => {
+  return apiFetch<PTMPConfigCancelResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/configure/cancel`,
+    {
+      method: 'POST',
+    }
+  );
+};
+
 
 

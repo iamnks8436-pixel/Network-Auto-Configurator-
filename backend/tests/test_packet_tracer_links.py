@@ -475,3 +475,4 @@ def test_18_api_link_build_not_ready_error(client, db_session):
     )
     assert resp.status_code == 503
     assert "IPC" in resp.json()["detail"]
+

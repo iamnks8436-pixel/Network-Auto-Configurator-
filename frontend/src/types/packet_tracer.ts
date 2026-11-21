@@ -243,5 +243,85 @@ export interface PTMPLinkBuildCancelResponse {
   message: string;
 }
 
+export type PTMPConfigItemStatus = 'pending' | 'configuring' | 'success' | 'failed' | 'skipped';
+
+export interface PTMPInterfaceConfigItem {
+  port_name: string;
+  untm_name?: string | null;
+  ip_address?: string | null;
+  subnet_mask?: string | null;
+  prefix_len?: number | null;
+  vlan_id?: number | null;
+  port_mode?: 'access' | 'trunk' | 'routed' | 'svi_management' | 'host_ip' | null;
+  status: PTMPConfigItemStatus;
+  error_message?: string | null;
+  operational_status?: 'up' | 'down' | 'unknown';
+}
+
+export interface PTMPStaticRouteItem {
+  network: string;
+  subnet_mask: string;
+  next_hop: string;
+  description?: string | null;
+  status: 'pending' | 'success' | 'failed';
+}
+
+export interface PTMPDeviceConfigPlan {
+  untm_device_id: string;
+  pt_device_name: string;
+  hostname: string;
+  device_role: string;
+  model_name: string;
+  is_cisco_ios: boolean;
+  is_end_host: boolean;
+  interfaces: PTMPInterfaceConfigItem[];
+  static_routes: PTMPStaticRouteItem[];
+  vlans: Array<{ vlan_id: number; name: string }>;
+  default_gateway?: string | null;
+  commands: string[];
+  status: PTMPConfigItemStatus;
+  error_message?: string | null;
+  output_logs: string[];
+}
+
+export interface PTMPConfigPreviewResponse {
+  project_id: string;
+  project_name: string;
+  ipc_ready: boolean;
+  devices_ready: boolean;
+  links_ready: boolean;
+  total_devices: number;
+  addressing_generated: boolean;
+  devices: PTMPDeviceConfigPlan[];
+  warnings: string[];
+}
+
+export interface PTMPConfigApplyRequest {
+  generate_missing_addressing?: boolean;
+  save_to_startup?: boolean;
+  device_ids?: string[];
+  retry_failed_only?: boolean;
+}
+
+export interface PTMPConfigStatusResponse {
+  project_id: string;
+  config_id: string;
+  status: 'idle' | 'configuring' | 'completed' | 'partial' | 'failed' | 'cancelled';
+  total_devices: number;
+  configured_count: number;
+  failed_count: number;
+  skipped_count: number;
+  devices: PTMPDeviceConfigPlan[];
+  started_at?: string | null;
+  completed_at?: string | null;
+  message: string;
+}
+
+export interface PTMPConfigCancelResponse {
+  success: boolean;
+  message: string;
+}
+
+
 
 

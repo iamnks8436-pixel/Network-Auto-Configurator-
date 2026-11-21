@@ -25,6 +25,10 @@ from app.schemas.packet_tracer import (
     PTMPLinkBuildRequest,
     PTMPLinkBuildStatusResponse,
     PTMPLinkBuildCancelResponse,
+    PTMPConfigPreviewResponse,
+    PTMPConfigApplyRequest,
+    PTMPConfigStatusResponse,
+    PTMPConfigCancelResponse,
 )
 
 router = APIRouter(prefix="/packet-tracer", tags=["Packet Tracer Integration"])
@@ -327,6 +331,87 @@ def cancel_link_build(project_id: str) -> PTMPLinkBuildCancelResponse:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to cancel link build: {str(e)}",
         )
+
+
+# ==============================================================================
+# TASK 10: Automatic Network Configuration Endpoints
+# ==============================================================================
+
+@router.post("/projects/{project_id}/configure/preview", response_model=PTMPConfigPreviewResponse)
+def preview_configuration(
+    project_id: str,
+    req: PTMPConfigApplyRequest = PTMPConfigApplyRequest(),
+    db: Session = Depends(get_db),
+) -> PTMPConfigPreviewResponse:
+    """Generate preview of network configuration commands and addressing plan."""
+    try:
+        return packet_tracer_bridge.preview_configuration(
+            project_id=project_id,
+            db=db,
+            generate_missing_addressing=req.generate_missing_addressing,
+            save_to_startup=req.save_to_startup,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except Exception as e:
+        logger.error(f"Error generating configuration preview for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate configuration preview: {str(e)}",
+        )
+
+
+@router.post("/projects/{project_id}/configure/apply", response_model=PTMPConfigStatusResponse)
+def apply_configuration(
+    project_id: str,
+    req: PTMPConfigApplyRequest = PTMPConfigApplyRequest(),
+    db: Session = Depends(get_db),
+) -> PTMPConfigStatusResponse:
+    """Apply network configuration to Cisco Packet Tracer devices over PTMP IPC."""
+    try:
+        return packet_tracer_bridge.apply_configuration(project_id=project_id, req=req, db=db)
+    except PTMPError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except Exception as e:
+        logger.error(f"Error applying configuration for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to apply network configuration: {str(e)}",
+        )
+
+
+@router.get("/projects/{project_id}/configure/status", response_model=PTMPConfigStatusResponse)
+def get_configuration_status(
+    project_id: str,
+    db: Session = Depends(get_db),
+) -> PTMPConfigStatusResponse:
+    """Retrieve network configuration execution status and logs for a project."""
+    try:
+        return packet_tracer_bridge.get_configuration_status(project_id=project_id, db=db)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except Exception as e:
+        logger.error(f"Error querying configuration status for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to query configuration status: {str(e)}",
+        )
+
+
+@router.post("/projects/{project_id}/configure/cancel", response_model=PTMPConfigCancelResponse)
+def cancel_configuration(project_id: str) -> PTMPConfigCancelResponse:
+    """Request cancellation of an active network configuration task."""
+    try:
+        return packet_tracer_bridge.cancel_configuration(project_id=project_id)
+    except Exception as e:
+        logger.error(f"Error cancelling configuration for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to cancel network configuration: {str(e)}",
+        )
+
 
 
 

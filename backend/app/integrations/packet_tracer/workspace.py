@@ -88,8 +88,13 @@ class PacketTracerWorkspaceClient:
 
         # Check for IPCResponseLTV (102)
         if msg_type == MSG_TYPE_IPC_RESPONSE:
+            # Check for Pair (Type 14): [<len>, 102, <msg_id>, 14, <type1>, <val1>, <type2>, <val2>]
+            if len(tokens) >= 6 and tokens[3] == "14":
+                val1 = tokens[5]
+                val2 = tokens[7] if len(tokens) > 7 else ""
+                return True, (val1, val2), None
             # Response tokens: [<len>, 102, <msg_id>, <optional_type>, <optional_value>]
-            if len(tokens) >= 5:
+            elif len(tokens) >= 5:
                 return True, tokens[4], None
             elif len(tokens) == 4:
                 return True, tokens[3], None
