@@ -143,6 +143,7 @@ export const App: React.FC = () => {
               currentProject={activeProject}
               onProjectUpdated={(updated) => setActiveProject(updated)}
               onNavigateToNewProject={() => setCurrentTab('new-project')}
+              onNavigateToSettings={() => setCurrentTab('settings')}
             />
           )}
 

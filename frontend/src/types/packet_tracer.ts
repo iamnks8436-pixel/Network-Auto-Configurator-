@@ -137,3 +137,57 @@ export interface PTMPRegistrationGenerateRequest {
   pt_version?: string;
 }
 
+export type PTMPDeviceItemStatus = 'pending' | 'creating' | 'success' | 'failed' | 'skipped';
+export type PTMPBuildState = 'idle' | 'building' | 'completed' | 'partial' | 'failed' | 'cancelled';
+
+export interface PTMPDeviceBuildItem {
+  untm_device_id: string;
+  untm_hostname: string;
+  untm_role: string;
+  pt_device_type: number;
+  pt_device_type_name: string;
+  pt_model_name: string;
+  x: number;
+  y: number;
+  status: PTMPDeviceItemStatus;
+  pt_assigned_name?: string | null;
+  pt_final_name?: string | null;
+  error_message?: string | null;
+  created_at?: string | null;
+}
+
+export interface PTMPDeviceBuildPreviewResponse {
+  project_id: string;
+  project_name: string;
+  total_devices: number;
+  ipc_ready: boolean;
+  devices: PTMPDeviceBuildItem[];
+  warnings: string[];
+}
+
+export interface PTMPDeviceBuildRequest {
+  retry_failed_only?: boolean;
+  device_ids?: string[];
+  auto_rename?: boolean;
+}
+
+export interface PTMPDeviceBuildStatusResponse {
+  project_id: string;
+  build_id: string;
+  status: PTMPBuildState;
+  total_devices: number;
+  created_count: number;
+  failed_count: number;
+  skipped_count: number;
+  devices: PTMPDeviceBuildItem[];
+  started_at?: string | null;
+  completed_at?: string | null;
+  message: string;
+}
+
+export interface PTMPDeviceBuildCancelResponse {
+  success: boolean;
+  message: string;
+}
+
+

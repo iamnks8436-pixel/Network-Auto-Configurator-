@@ -13,6 +13,7 @@ import type { Connection, Edge, Node } from '@xyflow/react';
 import { NetworkNode } from './custom-nodes/NetworkNode';
 import { ValidationDrawer } from './ValidationDrawer';
 import { IntelligenceDrawer } from './IntelligenceDrawer';
+import { PacketTracerBuildModal } from './PacketTracerBuildModal';
 import { intelligenceApi } from '../../api/intelligence';
 import type { TopologyIntelligenceReport, IntelligenceFinding } from '../../types/intelligence';
 import {
@@ -30,6 +31,7 @@ import {
   ShieldAlert,
   AlertTriangle,
   Sparkles,
+  Boxes,
 } from 'lucide-react';
 import type { UNTMTopology, DeviceRole, ValidationResult } from '../../types/untm';
 import type { Project } from '../../types/project';
@@ -42,9 +44,14 @@ const nodeTypes = {
 interface TopologyCanvasProps {
   project?: Project | null;
   onProjectUpdated?: (updated: Project) => void;
+  onNavigateToSettings?: () => void;
 }
 
-export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({ project, onProjectUpdated }) => {
+export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
+  project,
+  onProjectUpdated,
+  onNavigateToSettings,
+}) => {
   // Convert project topology_data to initial nodes & edges if present
   const initialNodes: Node[] = useMemo(() => {
     if (project?.topology_data?.devices && project.topology_data.devices.length > 0) {
@@ -131,6 +138,9 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({ project, onProje
   const [intelligenceReport, setIntelligenceReport] = useState<TopologyIntelligenceReport | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [selectedFinding, setSelectedFinding] = useState<IntelligenceFinding | null>(null);
+
+  // Packet Tracer Device Creation Build Modal (Task 08)
+  const [isBuildModalOpen, setIsBuildModalOpen] = useState(false);
 
   const onConnect = useCallback(
     (params: Connection) => setEdges((eds) => addEdge({ ...params, style: { stroke: '#10b981', strokeWidth: 2 } }, eds)),
@@ -453,6 +463,17 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({ project, onProje
             )}
           </button>
 
+          {/* Packet Tracer Device Creation Trigger Button (Task 08) */}
+          <button
+            onClick={() => setIsBuildModalOpen(true)}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#16161f] hover:bg-[#20202d] border border-emerald-800/40 hover:border-emerald-500/50 text-xs font-mono text-emerald-300 transition-colors"
+            title="Build devices in Cisco Packet Tracer workspace"
+          >
+            <Boxes className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Build in Packet Tracer</span>
+          </button>
+
+
 
           <button
             onClick={() => setShowJsonModal(true)}
@@ -565,6 +586,14 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({ project, onProje
           </div>
         </div>
       )}
+
+      {/* Packet Tracer Device Creation Modal (Task 08) */}
+      <PacketTracerBuildModal
+        isOpen={isBuildModalOpen}
+        onClose={() => setIsBuildModalOpen(false)}
+        project={project ?? null}
+        onNavigateToSettings={onNavigateToSettings}
+      />
     </div>
   );
 };

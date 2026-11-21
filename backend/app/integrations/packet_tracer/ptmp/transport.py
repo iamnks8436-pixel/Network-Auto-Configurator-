@@ -68,7 +68,7 @@ class PTMPTransport:
             self.close()
             raise PTMPConnectionError(f"Socket error during send: {e}") from e
 
-    def recv_frame(self) -> bytes:
+    def recv_frame(self, timeout: Optional[float] = None) -> bytes:
         """Read a complete PTMP frame from the socket.
 
         In PTMP text mode, the frame starts with `<len_ascii>\x00`, followed by
@@ -77,11 +77,13 @@ class PTMPTransport:
         if not self._sock:
             raise PTMPConnectionError("Cannot receive data: socket is not connected")
 
+        eff_timeout = timeout if timeout is not None else self.read_timeout
+
         # 1. Read until the first null-delimiter to determine frame length
         len_buf = bytearray()
         while True:
             try:
-                self._sock.settimeout(self.read_timeout)
+                self._sock.settimeout(eff_timeout)
                 chunk = self._sock.recv(1)
             except socket.timeout as e:
                 raise PTMPTimeoutError(f"Socket read timeout waiting for frame length: {e}") from e
@@ -111,7 +113,7 @@ class PTMPTransport:
         while len(body_buf) < expected_body_len:
             remaining = expected_body_len - len(body_buf)
             try:
-                self._sock.settimeout(self.read_timeout)
+                self._sock.settimeout(eff_timeout)
                 chunk = self._sock.recv(min(4096, remaining))
             except socket.timeout as e:
                 raise PTMPTimeoutError(

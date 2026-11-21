@@ -1,7 +1,10 @@
 """FastAPI endpoints for Cisco Packet Tracer 9.0.0 integration bridge."""
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from app.db.database import get_db
 from app.core.logging import logger
 from app.integrations.packet_tracer import packet_tracer_bridge
+from app.integrations.packet_tracer.ptmp.exceptions import PTMPError
 from app.schemas.packet_tracer import (
     PacketTracerStatusResponse,
     PacketTracerLaunchRequest,
@@ -14,6 +17,10 @@ from app.schemas.packet_tracer import (
     PTMPIpcDisconnectResponse,
     PTMPRegistrationStatusResponse,
     PTMPRegistrationGenerateRequest,
+    PTMPDeviceBuildPreviewResponse,
+    PTMPDeviceBuildRequest,
+    PTMPDeviceBuildStatusResponse,
+    PTMPDeviceBuildCancelResponse,
 )
 
 router = APIRouter(prefix="/packet-tracer", tags=["Packet Tracer Integration"])
@@ -150,4 +157,88 @@ def generate_packet_tracer_registration(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Registration generation failed: {str(e)}",
         )
+
+
+@router.get("/projects/{project_id}/build/preview", response_model=PTMPDeviceBuildPreviewResponse)
+def preview_device_build(
+    project_id: str,
+    db: Session = Depends(get_db),
+) -> PTMPDeviceBuildPreviewResponse:
+    """Preview Packet Tracer device creation plan for a project."""
+    try:
+        return packet_tracer_bridge.preview_device_build(project_id=project_id, db=db)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND if "not found" in str(e).lower() else status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        )
+    except Exception as e:
+        logger.error(f"Error previewing device build for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate build preview: {str(e)}",
+        )
+
+
+@router.post("/projects/{project_id}/build/devices", response_model=PTMPDeviceBuildStatusResponse)
+def execute_device_build(
+    project_id: str,
+    request: PTMPDeviceBuildRequest = PTMPDeviceBuildRequest(),
+    db: Session = Depends(get_db),
+) -> PTMPDeviceBuildStatusResponse:
+    """Execute device creation for a project in Packet Tracer."""
+    try:
+        return packet_tracer_bridge.execute_device_build(project_id=project_id, req=request, db=db)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND if "not found" in str(e).lower() else status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        )
+    except PTMPError as e:
+        logger.warning(f"PTMP IPC error during device build: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(e),
+        )
+    except Exception as e:
+        logger.error(f"Error executing device build for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to execute device build: {str(e)}",
+        )
+
+
+@router.get("/projects/{project_id}/build/status", response_model=PTMPDeviceBuildStatusResponse)
+def get_device_build_status(
+    project_id: str,
+    db: Session = Depends(get_db),
+) -> PTMPDeviceBuildStatusResponse:
+    """Retrieve device build status and mappings for a project."""
+    try:
+        return packet_tracer_bridge.get_device_build_status(project_id=project_id, db=db)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        )
+    except Exception as e:
+        logger.error(f"Error retrieving device build status for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to query device build status: {str(e)}",
+        )
+
+
+@router.post("/projects/{project_id}/build/cancel", response_model=PTMPDeviceBuildCancelResponse)
+def cancel_device_build(project_id: str) -> PTMPDeviceBuildCancelResponse:
+    """Request cancellation of an active device build."""
+    try:
+        return packet_tracer_bridge.cancel_device_build(project_id=project_id)
+    except Exception as e:
+        logger.error(f"Error cancelling device build for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to cancel device build: {str(e)}",
+        )
+
 

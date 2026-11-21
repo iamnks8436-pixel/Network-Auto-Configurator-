@@ -1,0 +1,202 @@
+"""Low-level Cisco Packet Tracer workspace and PTMP IPC interaction engine."""
+import threading
+from typing import List, Tuple, Any, Optional
+from app.core.logging import logger
+from app.integrations.packet_tracer.ptmp.client import PTMPClient
+from app.integrations.packet_tracer.ptmp.protocol import parse_tokens
+from app.integrations.packet_tracer.ptmp.exceptions import (
+    PTMPError,
+    PTMPConnectionError,
+    PTMPTimeoutError,
+    PTMPProtocolError,
+)
+
+# PTMP IPC Parameter Encodings
+PARAM_TYPE_VOID = 0
+PARAM_TYPE_BYTE = 1
+PARAM_TYPE_BOOL = 2
+PARAM_TYPE_SHORT = 3
+PARAM_TYPE_INT = 4
+PARAM_TYPE_LONG = 5
+PARAM_TYPE_FLOAT = 6
+PARAM_TYPE_DOUBLE = 7
+PARAM_TYPE_STRING = 8
+PARAM_TYPE_QSTRING = 9
+
+MSG_TYPE_IPC_MESSAGE = 100
+MSG_TYPE_IPC_ERROR = 101
+MSG_TYPE_IPC_RESPONSE = 102
+
+
+class PacketTracerWorkspaceClient:
+    """Executes verified PTMP IPC commands on the active Packet Tracer workspace."""
+
+    def __init__(self, client: PTMPClient):
+        self.client = client
+        self._msg_id_counter = 1
+        self._lock = threading.Lock()
+
+    def _next_message_id(self) -> int:
+        with self._lock:
+            mid = self._msg_id_counter
+            self._msg_id_counter += 1
+            return mid
+
+    def _send_ipc_calls(
+        self,
+        calls: List[Tuple[str, List[Tuple[int, Any]]]],
+        timeout: float = 5.0,
+    ) -> Tuple[bool, Any, Optional[str]]:
+        """Encode and transmit a chain of IPCCalls over PTMP and parse the response.
+
+        Returns:
+            (success: bool, return_value: Any, error_message: Optional[str])
+        """
+        if not self.client.is_connected:
+            raise PTMPConnectionError("PTMP client is not connected to Packet Tracer.")
+
+        if not self.client.is_ipc_ready:
+            raise PTMPError("PTMP session is not in IPC_READY state. Complete authentication first.")
+
+        msg_id = self._next_message_id()
+
+        # Build payload of calls
+        calls_payload = ""
+        for name, params in calls:
+            calls_payload += f"{name}\x00"
+            for p_type, p_val in params:
+                calls_payload += f"{p_type}\x00{p_val}\x00"
+            calls_payload += "0\x00"  # Terminate param list with VoidParameter
+
+        body = f"{MSG_TYPE_IPC_MESSAGE}\x00{msg_id}\x00{calls_payload}"
+        frame = f"{len(body)}\x00{body}".encode("latin1")
+
+        logger.debug(f"Transmitting IPC call (msg_id={msg_id}) frame: {len(frame)} bytes")
+
+        try:
+            self.client.transport.send_frame(frame)
+            raw_resp = self.client.transport.recv_frame(timeout=timeout)
+        except Exception as e:
+            logger.error(f"PTMP transport error during IPC call: {e}")
+            raise PTMPConnectionError(f"Communication failure during IPC call: {e}") from e
+
+        tokens = parse_tokens(raw_resp)
+        if len(tokens) < 2:
+            return False, None, "Truncated response received from Packet Tracer"
+
+        msg_type = int(tokens[1]) if tokens[1].isdigit() else -1
+
+        # Check for IPCResponseLTV (102)
+        if msg_type == MSG_TYPE_IPC_RESPONSE:
+            # Response tokens: [<len>, 102, <msg_id>, <optional_type>, <optional_value>]
+            if len(tokens) >= 5:
+                return True, tokens[4], None
+            elif len(tokens) == 4:
+                return True, tokens[3], None
+            else:
+                return True, None, None
+
+        # Check for IPCErrorLTV (101)
+        if msg_type == MSG_TYPE_IPC_ERROR:
+            source = tokens[3] if len(tokens) > 3 else "PacketTracer"
+            err_msg = tokens[4] if len(tokens) > 4 else "Unspecified IPC error"
+            return False, None, f"{source}: {err_msg}"
+
+        return False, None, f"Unexpected PTMP response message type {msg_type}"
+
+    def add_device(self, device_type: int, model: str, x: float, y: float) -> str:
+        """Create a new network device on the Packet Tracer Logical Workspace canvas.
+
+        Args:
+            device_type: Packet Tracer DeviceType integer (e.g. 0 for router, 1 for switch)
+            model: Hardware model name (e.g. "2911", "2960-24TT")
+            x: Target X canvas coordinate
+            y: Target Y canvas coordinate
+
+        Returns:
+            The device identifier/name assigned by Packet Tracer (e.g. "Router0", "Switch0").
+
+        Raises:
+            PTMPError if creation fails or is rejected.
+        """
+        calls = [
+            ("appWindow", []),
+            ("getActiveWorkspace", []),
+            ("getLogicalWorkspace", []),
+            (
+                "addDevice",
+                [
+                    (PARAM_TYPE_INT, device_type),
+                    (PARAM_TYPE_STRING, model),
+                    (PARAM_TYPE_DOUBLE, float(x)),
+                    (PARAM_TYPE_DOUBLE, float(y)),
+                ],
+            ),
+        ]
+
+        logger.info(f"Adding PT device: type={device_type}, model='{model}', x={x}, y={y}")
+        success, ret_val, err = self._send_ipc_calls(calls, timeout=10.0)
+
+        if not success or not ret_val:
+            error_text = err or "Packet Tracer did not return a valid device identifier"
+            logger.error(f"Failed to add device '{model}' in Packet Tracer: {error_text}")
+            raise PTMPError(f"Device creation failed: {error_text}")
+
+        assigned_name = str(ret_val).strip()
+        logger.info(f"Successfully created device in Packet Tracer: '{assigned_name}'")
+        return assigned_name
+
+    def rename_device(self, old_name: str, new_name: str) -> bool:
+        """Rename an existing device in the Packet Tracer workspace.
+
+        Args:
+            old_name: Current name of the device (e.g. "Router0")
+            new_name: Target new name (e.g. "Core-R1")
+
+        Returns:
+            True if rename succeeded.
+        """
+        if old_name == new_name:
+            return True
+
+        calls = [
+            ("network", []),
+            ("getDevice", [(PARAM_TYPE_QSTRING, old_name)]),
+            ("setName", [(PARAM_TYPE_QSTRING, new_name)]),
+        ]
+
+        logger.info(f"Renaming PT device '{old_name}' -> '{new_name}'")
+        success, _, err = self._send_ipc_calls(calls, timeout=5.0)
+
+        if not success:
+            logger.warning(f"Could not rename device '{old_name}' to '{new_name}': {err}")
+            return False
+
+        logger.info(f"Device successfully renamed to '{new_name}'")
+        return True
+
+    def get_device_count(self) -> int:
+        """Query total number of devices currently existing in Packet Tracer."""
+        calls = [
+            ("network", []),
+            ("getDeviceCount", []),
+        ]
+        success, ret_val, err = self._send_ipc_calls(calls, timeout=5.0)
+        if success and ret_val is not None:
+            try:
+                return int(ret_val)
+            except ValueError:
+                pass
+        return 0
+
+    def get_device_name(self, name: str) -> Optional[str]:
+        """Verify existence of a device by querying its name."""
+        calls = [
+            ("network", []),
+            ("getDevice", [(PARAM_TYPE_QSTRING, name)]),
+            ("getName", []),
+        ]
+        success, ret_val, _ = self._send_ipc_calls(calls, timeout=5.0)
+        if success and ret_val:
+            return str(ret_val).strip()
+        return None

@@ -9,12 +9,14 @@ interface TopologyWorkspaceProps {
   currentProject: Project | null;
   onProjectUpdated: (project: Project) => void;
   onNavigateToNewProject: () => void;
+  onNavigateToSettings?: () => void;
 }
 
 export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
   currentProject,
   onProjectUpdated,
   onNavigateToNewProject,
+  onNavigateToSettings,
 }) => {
   const [allProjects, setAllProjects] = useState<Project[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>(currentProject?.id || '');
@@ -119,6 +121,7 @@ export const TopologyWorkspace: React.FC<TopologyWorkspaceProps> = ({
             setActiveProject(updated);
             onProjectUpdated(updated);
           }}
+          onNavigateToSettings={onNavigateToSettings}
         />
       </div>
     </div>

@@ -194,3 +194,4 @@ class PacketTracerRegistrationManager:
         logger.info(f"Successfully generated signed Cisco ExApp package at {pta_path} ({os.path.getsize(pta_path)} bytes).")
 
         return self.get_registration_status()
+

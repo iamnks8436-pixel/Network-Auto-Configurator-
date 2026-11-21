@@ -14,6 +14,10 @@ import type {
   PTMPIpcDisconnectResponse,
   PTMPRegistrationStatusResponse,
   PTMPRegistrationGenerateRequest,
+  PTMPDeviceBuildPreviewResponse,
+  PTMPDeviceBuildRequest,
+  PTMPDeviceBuildStatusResponse,
+  PTMPDeviceBuildCancelResponse,
 } from '../types/packet_tracer';
 
 const BASE_PREFIX = '/api/packet-tracer';
@@ -75,3 +79,44 @@ export const generateRegistration = async (
     body: JSON.stringify(req),
   });
 };
+
+export const previewDeviceBuild = async (
+  projectId: string
+): Promise<PTMPDeviceBuildPreviewResponse> => {
+  return apiFetch<PTMPDeviceBuildPreviewResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/build/preview`
+  );
+};
+
+export const executeDeviceBuild = async (
+  projectId: string,
+  req: PTMPDeviceBuildRequest = {}
+): Promise<PTMPDeviceBuildStatusResponse> => {
+  return apiFetch<PTMPDeviceBuildStatusResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/build/devices`,
+    {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }
+  );
+};
+
+export const getDeviceBuildStatus = async (
+  projectId: string
+): Promise<PTMPDeviceBuildStatusResponse> => {
+  return apiFetch<PTMPDeviceBuildStatusResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/build/status`
+  );
+};
+
+export const cancelDeviceBuild = async (
+  projectId: string
+): Promise<PTMPDeviceBuildCancelResponse> => {
+  return apiFetch<PTMPDeviceBuildCancelResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/build/cancel`,
+    {
+      method: 'POST',
+    }
+  );
+};
+

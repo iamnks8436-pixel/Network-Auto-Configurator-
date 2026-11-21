@@ -1,6 +1,7 @@
 """Cisco Packet Tracer 9.0.0 integration bridge orchestrator."""
 from typing import Optional, List
 from datetime import datetime, timezone
+from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.logging import logger
 from app.integrations.packet_tracer.detector import PacketTracerDetector
@@ -8,6 +9,8 @@ from app.integrations.packet_tracer.process_manager import PacketTracerProcessMa
 from app.integrations.packet_tracer.device_catalog import PacketTracerDeviceCatalog
 from app.integrations.packet_tracer.registration import PacketTracerRegistrationManager
 from app.integrations.packet_tracer.ptmp.client import PTMPClient
+from app.integrations.packet_tracer.device_builder import PacketTracerDeviceBuilder
+from app.integrations.packet_tracer.build_tracker import build_tracker
 from app.schemas.packet_tracer import (
     PacketTracerStatusResponse,
     PacketTracerLaunchRequest,
@@ -20,6 +23,10 @@ from app.schemas.packet_tracer import (
     PTMPIpcDisconnectResponse,
     PTMPRegistrationStatusResponse,
     PTMPRegistrationGenerateRequest,
+    PTMPDeviceBuildPreviewResponse,
+    PTMPDeviceBuildRequest,
+    PTMPDeviceBuildStatusResponse,
+    PTMPDeviceBuildCancelResponse,
 )
 
 
@@ -38,6 +45,7 @@ class PacketTracerBridge:
         self.catalog = PacketTracerDeviceCatalog()
         self.registration_manager = PacketTracerRegistrationManager(detector=self.detector)
         self.ipc_client = PTMPClient(host="127.0.0.1", port=self.default_ipc_port)
+        self.device_builder = PacketTracerDeviceBuilder(ipc_client=self.ipc_client, tracker=build_tracker)
 
     def get_status(self) -> PacketTracerStatusResponse:
         """Query aggregate health, installation validity, and running processes."""
@@ -151,6 +159,27 @@ class PacketTracerBridge:
             pt_version=req.pt_version,
         )
         return PTMPRegistrationStatusResponse(**info)
+
+    def preview_device_build(self, project_id: str, db: Session) -> PTMPDeviceBuildPreviewResponse:
+        """Preview Packet Tracer device creation plan for a project."""
+        return self.device_builder.preview_build(project_id=project_id, db=db)
+
+    def execute_device_build(
+        self,
+        project_id: str,
+        req: PTMPDeviceBuildRequest,
+        db: Session,
+    ) -> PTMPDeviceBuildStatusResponse:
+        """Execute device creation for a project in Packet Tracer."""
+        return self.device_builder.execute_build(project_id=project_id, req=req, db=db)
+
+    def get_device_build_status(self, project_id: str, db: Session) -> PTMPDeviceBuildStatusResponse:
+        """Retrieve device build status and mappings for a project."""
+        return self.device_builder.tracker.get_status(project_id=project_id, db=db)
+
+    def cancel_device_build(self, project_id: str) -> PTMPDeviceBuildCancelResponse:
+        """Request cancellation of an active device build."""
+        return self.device_builder.cancel_build(project_id=project_id)
 
 
 # Global bridge singleton for reuse across endpoints

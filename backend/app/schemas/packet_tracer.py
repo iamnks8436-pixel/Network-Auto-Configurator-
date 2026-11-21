@@ -150,3 +150,58 @@ class PTMPRegistrationGenerateRequest(BaseModel):
     version: str = Field("1.0", description="Version string")
     pt_version: str = Field("9.0", description="Target Packet Tracer version")
 
+
+class PTMPDeviceBuildItem(BaseModel):
+    """Status and mapping of an individual device being created in Packet Tracer."""
+    untm_device_id: str = Field(..., description="Original UNTM device ID")
+    untm_hostname: str = Field(..., description="Original UNTM hostname")
+    untm_role: str = Field(..., description="UNTM device role")
+    pt_device_type: int = Field(..., description="Packet Tracer numeric DeviceType integer")
+    pt_device_type_name: str = Field(..., description="Packet Tracer DeviceType label")
+    pt_model_name: str = Field(..., description="Hardware model name")
+    x: float = Field(..., description="Target X coordinate")
+    y: float = Field(..., description="Target Y coordinate")
+    status: str = Field("pending", description="Build state: 'pending', 'creating', 'success', 'failed', 'skipped'")
+    pt_assigned_name: Optional[str] = Field(None, description="Identifier returned by Packet Tracer (e.g. Router0)")
+    pt_final_name: Optional[str] = Field(None, description="Final renamed hostname in Packet Tracer")
+    error_message: Optional[str] = Field(None, description="Error reason if failed")
+    created_at: Optional[datetime] = Field(None, description="Timestamp of creation")
+
+
+class PTMPDeviceBuildPreviewResponse(BaseModel):
+    """Preview of device creation plan before executing on Packet Tracer."""
+    project_id: str
+    project_name: str
+    total_devices: int
+    ipc_ready: bool
+    devices: List[PTMPDeviceBuildItem]
+    warnings: List[str] = Field(default_factory=list)
+
+
+class PTMPDeviceBuildRequest(BaseModel):
+    """Options for executing automatic device creation in Packet Tracer."""
+    retry_failed_only: bool = Field(False, description="Only build devices that previously failed or were skipped")
+    device_ids: Optional[List[str]] = Field(None, description="Subset of UNTM device IDs to build; builds all if omitted")
+    auto_rename: bool = Field(True, description="Rename Packet Tracer device from default (e.g. Router0) to UNTM hostname")
+
+
+class PTMPDeviceBuildStatusResponse(BaseModel):
+    """Aggregated progress and result of a Packet Tracer device build task."""
+    project_id: str
+    build_id: str
+    status: str = Field(..., description="Build lifecycle state: 'idle', 'building', 'completed', 'partial', 'failed', 'cancelled'")
+    total_devices: int
+    created_count: int
+    failed_count: int
+    skipped_count: int
+    devices: List[PTMPDeviceBuildItem]
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    message: str
+
+
+class PTMPDeviceBuildCancelResponse(BaseModel):
+    """Response returned upon requesting cancellation of a build."""
+    success: bool
+    message: str
+
