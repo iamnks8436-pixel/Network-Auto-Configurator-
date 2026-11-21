@@ -354,3 +354,4 @@ class ConnectivityPlanner:
             matrix=matrix,
             warnings=warnings,
         )
+

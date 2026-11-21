@@ -184,3 +184,13 @@ class TerminalLineClient:
                     output_chunks.append(toks[7])
             except Exception:
                 break
+
+    def execute_command(self, device_name: str, command_str: str, timeout: float = 5.0, is_router: bool = True) -> str:
+        """Convenience method to execute a command and return raw output string."""
+        _, output = self.execute_terminal_command(
+            device_name=device_name,
+            command_str=command_str,
+            is_router=is_router,
+            timeout=timeout,
+        )
+        return output

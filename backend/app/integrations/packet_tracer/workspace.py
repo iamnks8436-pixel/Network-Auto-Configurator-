@@ -371,3 +371,27 @@ class PacketTracerWorkspaceClient:
                 pass
         return None
 
+    def save_project_as(self, file_path: str) -> Tuple[bool, Optional[str]]:
+        """Save current Packet Tracer canvas to a .pkt file via official PTMP IPC appWindow.fileSaveAs.
+        
+        Args:
+            file_path: Absolute destination path for the .pkt file.
+            
+        Returns:
+            Tuple of (success: bool, error_message: Optional[str])
+        """
+        import os
+        norm_path = os.path.abspath(file_path).replace("\\", "/")
+        # Ensure directory exists
+        os.makedirs(os.path.dirname(norm_path), exist_ok=True)
+        calls = [
+            ("appWindow", []),
+            ("fileSaveAs", [(PARAM_TYPE_QSTRING, norm_path)]),
+        ]
+        success, ret_val, err_msg = self._send_ipc_calls(calls, timeout=10.0)
+        if not success:
+            logger.warning(f"save_project_as IPC call failed: {err_msg}")
+            return False, err_msg
+        return bool(ret_val), None
+
+

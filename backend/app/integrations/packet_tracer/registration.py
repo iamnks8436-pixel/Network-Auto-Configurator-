@@ -38,7 +38,10 @@ class PacketTracerRegistrationManager:
         if not install.found or not install.directory:
             return None
         # Parent of bin is Packet Tracer root
-        ext_dir = os.path.join(install.directory, "extensions")
+        base = install.directory
+        if os.path.basename(base).lower() == "bin":
+            base = os.path.dirname(base)
+        ext_dir = os.path.join(base, "extensions")
         if not os.path.exists(ext_dir):
             try:
                 os.makedirs(ext_dir, exist_ok=True)
@@ -81,8 +84,13 @@ class PacketTracerRegistrationManager:
                 "GET_NETWORK_INFO",
                 "CHANGE_NETWORK_INFO",
                 "SIMULATION_MODE",
+                "MISC_GUI",
+                "FILE",
+                "CHANGE_PREFERENCES",
+                "CHANGE_GUI",
                 "IPC",
                 "APPLICATION",
+                "MULTIUSER",
             ],
             "loading_mode": "ON_DEMAND",
         }
@@ -163,8 +171,13 @@ class PacketTracerRegistrationManager:
     <PRIVILEGE>GET_NETWORK_INFO</PRIVILEGE>
     <PRIVILEGE>CHANGE_NETWORK_INFO</PRIVILEGE>
     <PRIVILEGE>SIMULATION_MODE</PRIVILEGE>
+    <PRIVILEGE>MISC_GUI</PRIVILEGE>
+    <PRIVILEGE>FILE</PRIVILEGE>
+    <PRIVILEGE>CHANGE_PREFERENCES</PRIVILEGE>
+    <PRIVILEGE>CHANGE_GUI</PRIVILEGE>
     <PRIVILEGE>IPC</PRIVILEGE>
     <PRIVILEGE>APPLICATION</PRIVILEGE>
+    <PRIVILEGE>MULTIUSER</PRIVILEGE>
   </SECURITY_SETTINGS>
 </cepMetaDoc>
 """

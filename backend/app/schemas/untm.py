@@ -191,6 +191,21 @@ class DeviceModel(BaseModel):
     device_type: Optional[DeviceRole] = None
     custom_properties: Optional[Dict[str, Any]] = None
 
+    @property
+    def type(self) -> str:
+        """Normalized device type string ('router', 'switch', 'pc', 'server')."""
+        role = self.device_role.value if hasattr(self.device_role, "value") else str(self.device_role or "")
+        role = role.lower()
+        if "router" in role:
+            return "router"
+        if "switch" in role:
+            return "switch"
+        if "pc" in role or "host" in role:
+            return "pc"
+        if "server" in role:
+            return "server"
+        return role
+
     @model_validator(mode="before")
     @classmethod
     def normalize_device_fields(cls, data: Any) -> Any:
@@ -215,10 +230,9 @@ class DeviceModel(BaseModel):
             data["device_type"] = role_val
 
         # Normalize metadata / custom_properties
-        if "custom_properties" in data and not data.get("metadata"):
-            data["metadata"] = data["custom_properties"]
-        elif "metadata" in data and not data.get("custom_properties"):
-            data["custom_properties"] = data["metadata"]
+        meta = data.get("metadata") or data.get("custom_properties") or {}
+        data["metadata"] = meta
+        data["custom_properties"] = meta
 
         return data
 

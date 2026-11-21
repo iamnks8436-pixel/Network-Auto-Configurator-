@@ -14,6 +14,7 @@ import { NetworkNode } from './custom-nodes/NetworkNode';
 import { ValidationDrawer } from './ValidationDrawer';
 import { IntelligenceDrawer } from './IntelligenceDrawer';
 import { PacketTracerBuildModal } from './PacketTracerBuildModal';
+import { AutonomousNetworkEngineerModal } from '../autonomous/AutonomousNetworkEngineerModal';
 import { intelligenceApi } from '../../api/intelligence';
 import type { TopologyIntelligenceReport, IntelligenceFinding } from '../../types/intelligence';
 import {
@@ -32,6 +33,7 @@ import {
   AlertTriangle,
   Sparkles,
   Boxes,
+  Brain,
 } from 'lucide-react';
 import type { UNTMTopology, DeviceRole, ValidationResult } from '../../types/untm';
 import type { Project } from '../../types/project';
@@ -141,6 +143,9 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
 
   // Packet Tracer Device Creation Build Modal (Task 08)
   const [isBuildModalOpen, setIsBuildModalOpen] = useState(false);
+
+  // Autonomous Network Engineer Modal (Task 12)
+  const [isAutonomousModalOpen, setIsAutonomousModalOpen] = useState(false);
 
   const onConnect = useCallback(
     (params: Connection) => setEdges((eds) => addEdge({ ...params, style: { stroke: '#10b981', strokeWidth: 2 } }, eds)),
@@ -473,6 +478,16 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
             <span>Build in Packet Tracer</span>
           </button>
 
+          {/* Autonomous Network Engineer Trigger Button (Task 12) */}
+          <button
+            onClick={() => setIsAutonomousModalOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-1 rounded bg-gradient-to-r from-cyan-950/90 to-indigo-950/90 hover:from-cyan-900 hover:to-indigo-900 border border-cyan-500/60 hover:border-cyan-400 text-xs font-mono text-cyan-200 transition-all font-semibold shadow-sm shadow-cyan-950"
+            title="Autonomous Network Engineer: Intent, Design, Deployment, Verification & Self-Healing"
+          >
+            <Brain className="w-3.5 h-3.5 text-cyan-400 animate-pulse" />
+            <span>Autonomous Engineer</span>
+          </button>
+
 
 
           <button
@@ -594,6 +609,16 @@ export const TopologyCanvas: React.FC<TopologyCanvasProps> = ({
         project={project ?? null}
         onNavigateToSettings={onNavigateToSettings}
       />
+
+      {/* Autonomous Network Engineer Core Modal (Task 12) */}
+      {project && (
+        <AutonomousNetworkEngineerModal
+          isOpen={isAutonomousModalOpen}
+          onClose={() => setIsAutonomousModalOpen(false)}
+          projectId={project.id}
+          projectName={project.name}
+        />
+      )}
     </div>
   );
 };

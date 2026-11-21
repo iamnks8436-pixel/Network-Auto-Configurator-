@@ -78,3 +78,4 @@ class ConnectivityMatrixBuilder:
             cells=cells,
             pass_rate_percent=pass_rate,
         )
+

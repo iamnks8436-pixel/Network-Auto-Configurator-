@@ -98,3 +98,4 @@ class ConnectivityDiagnosticsEngine:
 
         primary = causes[0] if causes else "Connectivity test failed."
         return primary, causes, suggestions
+
