@@ -32,6 +32,7 @@ from app.integrations.packet_tracer.ptmp.exceptions import (
     PTMPConnectionError,
     PTMPTimeoutError,
 )
+from app.integrations.packet_tracer.registration import PacketTracerRegistrationManager
 
 client = TestClient(app)
 
@@ -354,3 +355,87 @@ def test_14_api_ipc_connect_and_disconnect():
     stat_resp = client.get("/api/packet-tracer/ipc/status")
     assert stat_resp.status_code == 200
     assert stat_resp.json()["state"] == "DISCONNECTED"
+
+
+# --- 4. ExApp Registration and Compound Framing Tests ---
+
+def test_15_compound_auth_status_parsing():
+    # Compound response where Type 5 (true) is immediately followed by Type 7 (Cep Disabled)
+    tokens = ["7", "5", "true\x0015\x007\x00Cep Disabled\x00"]
+    ok, msg = parse_auth_status(tokens)
+    assert ok is False
+    assert "Cep Disabled" in msg
+
+    # Clean auth status with trailing delimiter
+    tokens_clean = ["5", "5", "true\x00"]
+    ok, msg = parse_auth_status(tokens_clean)
+    assert ok is True
+    assert "successful" in msg
+
+    # Unrecognized status
+    tokens_other = ["5", "5", "pending"]
+    ok, msg = parse_auth_status(tokens_other)
+    assert ok is False
+
+
+def test_16_registration_manager_detection():
+    reg_mgr = PacketTracerRegistrationManager()
+    meta_path = reg_mgr.get_meta_utility_path()
+    # If PT 9.0 is installed, meta.exe is found in bin/
+    if meta_path:
+        assert "meta.exe" in meta_path.lower()
+    
+    ext_dir = reg_mgr.get_extensions_dir()
+    if ext_dir:
+        assert "extensions" in ext_dir.lower()
+
+    nac_dir = reg_mgr.get_nac_extension_dir()
+    if nac_dir:
+        assert "nac" in nac_dir.lower()
+
+
+def test_17_registration_status_query():
+    reg_mgr = PacketTracerRegistrationManager()
+    status = reg_mgr.get_registration_status()
+    assert isinstance(status, dict)
+    assert "is_registered" in status
+    assert "meta_utility_found" in status
+    assert "shared_secret" in status
+    assert status["app_id"] == "net.netacad.cisco.ipctest"
+    assert "SIMULATION_MODE" in status["privileges"]
+    assert status["loading_mode"] == "ON_DEMAND"
+
+
+def test_18_api_registration_status_endpoint():
+    resp = client.get("/api/packet-tracer/registration/status")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "is_registered" in data
+    assert "meta_utility_found" in data
+    assert "app_id" in data
+    assert "privileges" in data
+    assert isinstance(data["privileges"], list)
+
+
+def test_19_api_registration_generate_endpoint():
+    reg_mgr = PacketTracerRegistrationManager()
+    if not reg_mgr.get_meta_utility_path():
+        pytest.skip("meta.exe not found on host, skipping generator execution test")
+
+    resp = client.post(
+        "/api/packet-tracer/registration/generate",
+        json={
+            "app_id": "net.netacad.cisco.ipctest",
+            "shared_secret": "cisco",
+            "app_name": "Network Auto-Configurator",
+            "version": "1.0",
+            "pt_version": "9.0",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["is_registered"] is True
+    assert data["has_certificate"] is True
+    assert data["file_size_bytes"] > 0
+    assert data["pta_file_path"] is not None
+    assert "nac.pta" in data["pta_file_path"]

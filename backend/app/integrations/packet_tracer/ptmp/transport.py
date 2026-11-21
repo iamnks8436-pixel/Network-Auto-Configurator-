@@ -143,3 +143,4 @@ class PTMPTransport:
                 pass
             self._sock = None
             logger.info("PTMP socket closed.")
+

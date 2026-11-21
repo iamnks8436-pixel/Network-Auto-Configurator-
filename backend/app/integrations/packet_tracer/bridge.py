@@ -6,6 +6,7 @@ from app.core.logging import logger
 from app.integrations.packet_tracer.detector import PacketTracerDetector
 from app.integrations.packet_tracer.process_manager import PacketTracerProcessManager
 from app.integrations.packet_tracer.device_catalog import PacketTracerDeviceCatalog
+from app.integrations.packet_tracer.registration import PacketTracerRegistrationManager
 from app.integrations.packet_tracer.ptmp.client import PTMPClient
 from app.schemas.packet_tracer import (
     PacketTracerStatusResponse,
@@ -17,6 +18,8 @@ from app.schemas.packet_tracer import (
     PTMPIpcConnectRequest,
     PTMPIpcStatusResponse,
     PTMPIpcDisconnectResponse,
+    PTMPRegistrationStatusResponse,
+    PTMPRegistrationGenerateRequest,
 )
 
 
@@ -33,6 +36,7 @@ class PacketTracerBridge:
         self.detector = PacketTracerDetector(preferred_path=self.executable_path)
         self.process_manager = PacketTracerProcessManager()
         self.catalog = PacketTracerDeviceCatalog()
+        self.registration_manager = PacketTracerRegistrationManager(detector=self.detector)
         self.ipc_client = PTMPClient(host="127.0.0.1", port=self.default_ipc_port)
 
     def get_status(self) -> PacketTracerStatusResponse:
@@ -131,6 +135,22 @@ class PacketTracerBridge:
             success=True,
             message="PTMP IPC session successfully disconnected",
         )
+
+    def get_registration_status(self) -> PTMPRegistrationStatusResponse:
+        """Query status of Cisco Packet Tracer ExApp metadata and registration."""
+        info = self.registration_manager.get_registration_status()
+        return PTMPRegistrationStatusResponse(**info)
+
+    def generate_registration(self, req: PTMPRegistrationGenerateRequest) -> PTMPRegistrationStatusResponse:
+        """Generate PKCS #12 certificate and sign ExApp metadata using meta.exe."""
+        info = self.registration_manager.generate_registration(
+            app_id=req.app_id,
+            shared_secret=req.shared_secret,
+            app_name=req.app_name,
+            version=req.version,
+            pt_version=req.pt_version,
+        )
+        return PTMPRegistrationStatusResponse(**info)
 
 
 # Global bridge singleton for reuse across endpoints

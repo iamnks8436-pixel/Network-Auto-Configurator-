@@ -14,12 +14,17 @@ import {
   CheckCircle2,
   Radio,
   ShieldAlert,
+  ShieldCheck,
+  FileCheck,
+  Key,
+  HelpCircle,
 } from 'lucide-react';
 import type { HealthStatus } from '../types/project';
 import type {
   PacketTracerStatusResponse,
   PacketTracerCatalogResponse,
   PTMPIpcStatusResponse,
+  PTMPRegistrationStatusResponse,
 } from '../types/packet_tracer';
 import {
   getPacketTracerStatus,
@@ -29,6 +34,8 @@ import {
   getIpcStatus,
   connectIpc,
   disconnectIpc,
+  getRegistrationStatus,
+  generateRegistration,
 } from '../api/packet_tracer';
 
 interface SettingsProps {
@@ -45,6 +52,10 @@ export const Settings: React.FC<SettingsProps> = ({ health, onRefreshHealth }) =
   const [ipcStatus, setIpcStatus] = useState<PTMPIpcStatusResponse | null>(null);
   const [loadingIpc, setLoadingIpc] = useState<boolean>(false);
   const [ipcMessage, setIpcMessage] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
+  const [regStatus, setRegStatus] = useState<PTMPRegistrationStatusResponse | null>(null);
+  const [loadingReg, setLoadingReg] = useState<boolean>(false);
+  const [regMessage, setRegMessage] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
+  const [showRegGuide, setShowRegGuide] = useState<boolean>(false);
 
   const fetchPtStatus = async () => {
     setLoadingPt(true);
@@ -79,10 +90,47 @@ export const Settings: React.FC<SettingsProps> = ({ health, onRefreshHealth }) =
     }
   };
 
+  const fetchRegStatus = async () => {
+    setLoadingReg(true);
+    try {
+      const data = await getRegistrationStatus();
+      setRegStatus(data);
+    } catch (err: unknown) {
+      console.error('Failed to query Packet Tracer registration status:', err);
+    } finally {
+      setLoadingReg(false);
+    }
+  };
+
+  const handleGenerateRegistration = async () => {
+    setLoadingReg(true);
+    setRegMessage(null);
+    try {
+      const res = await generateRegistration({
+        app_id: 'net.netacad.cisco.ipctest',
+        shared_secret: 'cisco',
+        app_name: 'Network Auto-Configurator',
+        version: '1.0',
+        pt_version: '9.0',
+      });
+      setRegStatus(res);
+      setRegMessage({
+        text: `Successfully generated and signed ExApp registration (.pta) at ${res.pta_file_path} (${res.file_size_bytes} bytes).`,
+        type: 'success',
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Generation failed';
+      setRegMessage({ text: `Failed to generate registration: ${msg}`, type: 'error' });
+    } finally {
+      setLoadingReg(false);
+    }
+  };
+
   useEffect(() => {
     fetchPtStatus();
     fetchCatalog();
     fetchIpcStatus();
+    fetchRegStatus();
   }, []);
 
   const handleConnectIpc = async () => {
@@ -520,6 +568,196 @@ export const Settings: React.FC<SettingsProps> = ({ health, onRefreshHealth }) =
             <span>Disconnect IPC</span>
           </button>
         </div>
+      </div>
+
+      {/* Cisco Packet Tracer ExApp Registration & Authentication Card (Task 07.1) */}
+      <div className="bg-[#101015] border border-[#202028] rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#1b1b24]">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            <div>
+              <h3 className="text-xs font-mono font-semibold text-zinc-200 uppercase tracking-wider">
+                Cisco Packet Tracer ExApp Registration &amp; Authentication
+              </h3>
+              <p className="text-[11px] text-zinc-500 font-mono">
+                Official Cisco .pta metadata package generation, RSA-2048 PKCS #12 signing, and secret key verification
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase border ${
+                regStatus?.is_registered
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-400'
+              }`}
+            >
+              {regStatus?.is_registered ? 'Registered (.pta Installed)' : 'Not Registered'}
+            </span>
+            <button
+              onClick={fetchRegStatus}
+              disabled={loadingReg}
+              className="p-1.5 rounded-lg bg-[#14141c] border border-[#242432] text-zinc-400 hover:text-zinc-200 transition-colors"
+              title="Refresh Registration Status"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingReg ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Registration Action Message Banner */}
+        {regMessage && (
+          <div
+            className={`p-3 rounded-lg text-xs font-mono flex items-start gap-2 ${
+              regMessage.type === 'success'
+                ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-400'
+                : 'bg-rose-500/10 border border-rose-500/20 text-rose-400'
+            }`}
+          >
+            {regMessage.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            )}
+            <span className="leading-relaxed">{regMessage.text}</span>
+          </div>
+        )}
+
+        {/* Registration Metadata Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs font-mono">
+          <div className="p-3 bg-[#0c0c10] border border-[#1b1b24] rounded-lg">
+            <span className="text-zinc-500 block text-[10px] uppercase">Registered App ID</span>
+            <span className="text-zinc-200 font-semibold mt-1 block truncate" title={regStatus?.app_id || 'net.netacad.cisco.ipctest'}>
+              {regStatus?.app_id || 'net.netacad.cisco.ipctest'}
+            </span>
+            <span className="text-[10px] text-zinc-500 mt-1 block">
+              Mode: {regStatus?.loading_mode || 'ON_DEMAND'}
+            </span>
+          </div>
+
+          <div className="p-3 bg-[#0c0c10] border border-[#1b1b24] rounded-lg">
+            <span className="text-zinc-500 block text-[10px] uppercase">Meta File (.pta)</span>
+            <span
+              className={`font-semibold mt-1 block truncate ${
+                regStatus?.is_registered ? 'text-emerald-400' : 'text-amber-400'
+              }`}
+              title={regStatus?.pta_file_path || 'nac.pta missing'}
+            >
+              {regStatus?.is_registered ? 'nac.pta (Verified)' : 'Missing'}
+            </span>
+            <span className="text-[10px] text-zinc-500 mt-1 block">
+              {regStatus?.file_size_bytes ? `${regStatus.file_size_bytes} bytes` : '0 bytes'}
+            </span>
+          </div>
+
+          <div className="p-3 bg-[#0c0c10] border border-[#1b1b24] rounded-lg">
+            <span className="text-zinc-500 block text-[10px] uppercase">Cisco meta.exe Utility</span>
+            <span
+              className={`font-semibold mt-1 block truncate ${
+                regStatus?.meta_utility_found ? 'text-cyan-400' : 'text-rose-400'
+              }`}
+              title={regStatus?.meta_utility_path || 'Not found'}
+            >
+              {regStatus?.meta_utility_found ? 'meta.exe Available' : 'Missing'}
+            </span>
+            <span className="text-[10px] text-zinc-500 mt-1 block">
+              Crypto++ AES-EAX
+            </span>
+          </div>
+
+          <div className="p-3 bg-[#0c0c10] border border-[#1b1b24] rounded-lg">
+            <span className="text-zinc-500 block text-[10px] uppercase">PKCS #12 Certificate</span>
+            <span
+              className={`font-semibold mt-1 block truncate ${
+                regStatus?.has_certificate ? 'text-emerald-400' : 'text-zinc-500'
+              }`}
+            >
+              {regStatus?.has_certificate ? 'RSA-2048 Signed' : 'Not Generated'}
+            </span>
+            <span className="text-[10px] text-zinc-500 mt-1 block">
+              SHA-256 Digest
+            </span>
+          </div>
+        </div>
+
+        {/* Extension Path & Security Privileges */}
+        <div className="p-3 bg-[#0c0c10] border border-[#1b1b24] rounded-lg space-y-2 text-xs font-mono">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-zinc-400 text-[11px]">
+              Extensions Directory:{' '}
+              <span className="text-zinc-200">
+                {regStatus?.extensions_dir || 'Not detected'}
+              </span>
+            </span>
+            <div className="flex items-center gap-1.5 text-[10px] text-zinc-500">
+              <Key className="w-3 h-3 text-cyan-400" />
+              <span>Shared Key: <strong>{regStatus?.shared_secret || 'cisco'}</strong></span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#1b1b24]">
+            <span className="text-[10px] text-zinc-500 uppercase mr-1">Granted Privileges:</span>
+            {(regStatus?.privileges && regStatus.privileges.length > 0
+              ? regStatus.privileges
+              : ['GET_NETWORK_INFO', 'CHANGE_NETWORK_INFO', 'SIMULATION_MODE', 'IPC', 'APPLICATION']
+            ).map((priv) => (
+              <span
+                key={priv}
+                className="px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 text-[10px]"
+              >
+                {priv}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Action Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <button
+            onClick={handleGenerateRegistration}
+            disabled={loadingReg || !regStatus?.meta_utility_found}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-40 text-xs font-mono font-medium transition-colors"
+          >
+            <FileCheck className="w-3.5 h-3.5" />
+            <span>{loadingReg ? 'Generating & Signing...' : 'Generate & Install ExApp Registration (.pta)'}</span>
+          </button>
+
+          <button
+            onClick={() => setShowRegGuide((prev) => !prev)}
+            className="flex items-center gap-1.5 text-xs font-mono text-zinc-400 hover:text-zinc-200 transition-colors"
+          >
+            <HelpCircle className="w-3.5 h-3.5 text-cyan-400" />
+            <span>{showRegGuide ? 'Hide Instructions' : 'Registration & Verification Guide'}</span>
+            {showRegGuide ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+
+        {/* Collapsible Step-by-Step Guide */}
+        {showRegGuide && (
+          <div className="p-4 bg-[#09090d] border border-[#1b1b24] rounded-lg text-xs font-mono space-y-3">
+            <h4 className="text-zinc-200 font-semibold text-[11px] uppercase tracking-wider flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <span>Official Cisco Packet Tracer External Application Registration Flow</span>
+            </h4>
+            <ol className="list-decimal list-inside space-y-2 text-zinc-400 text-[11px] leading-relaxed">
+              <li>
+                <strong className="text-zinc-200">Generate Metadata &amp; Certificate:</strong> Clicking &quot;Generate &amp; Install ExApp Registration&quot; creates an RSA-2048 private key and self-signed X.509 certificate packaged into a PKCS #12 container, along with official <code className="text-cyan-400">&lt;cepMetaDoc&gt;</code> XML containing the shared secret key.
+              </li>
+              <li>
+                <strong className="text-zinc-200">Cisco meta.exe Encryption:</strong> Cisco&apos;s official <code className="text-cyan-400">meta.exe</code> utility in Packet Tracer&apos;s <code className="text-zinc-300">bin/</code> directory encrypts the XML with Crypto++ AES-EAX and signs it with the certificate to produce <code className="text-emerald-400">nac.pta</code>.
+              </li>
+              <li>
+                <strong className="text-zinc-200">Extension Placement:</strong> The generated <code className="text-emerald-400">nac.pta</code> is placed in <code className="text-zinc-300">extensions/nac/nac.pta</code>, ensuring Packet Tracer automatically discovers and enables the application on startup or on demand.
+              </li>
+              <li>
+                <strong className="text-zinc-200">Packet Tracer In-App Verification:</strong> In Packet Tracer 9.0.0, press <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-zinc-200 text-[10px]">Ctrl+Shift+C</kbd> (or menu <em>Extensions &rarr; IPC &rarr; Configure Apps...</em>). Confirm <em>Network Auto-Configurator</em> appears with ID <code className="text-cyan-400">net.netacad.cisco.ipctest</code>.
+              </li>
+              <li>
+                <strong className="text-zinc-200">Connect IPC:</strong> With Packet Tracer running and logged in, click &quot;Connect IPC Handshake&quot;. Packet Tracer will challenge NAC, NAC will compute the MD5 response with shared key <code className="text-cyan-400">cisco</code>, Packet Tracer responds with Type 5 <code className="text-emerald-400">true</code>, and the session enters state <span className="text-emerald-400 font-bold">IPC_READY</span>!
+              </li>
+            </ol>
+          </div>
+        )}
       </div>
 
       {/* Backend & Database Diagnostics */}

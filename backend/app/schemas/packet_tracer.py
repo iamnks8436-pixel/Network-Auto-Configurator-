@@ -126,3 +126,27 @@ class PTMPIpcDisconnectResponse(BaseModel):
     success: bool = Field(..., description="Whether disconnect succeeded")
     message: str = Field(..., description="Outcome message")
 
+
+class PTMPRegistrationStatusResponse(BaseModel):
+    """Status of Cisco Packet Tracer ExApp metadata and registration."""
+    is_registered: bool = Field(..., description="Whether NAC ExApp .pta is installed and valid")
+    meta_utility_found: bool = Field(..., description="Whether Cisco meta.exe utility was located")
+    meta_utility_path: Optional[str] = Field(None, description="Path to meta.exe")
+    extensions_dir: Optional[str] = Field(None, description="Packet Tracer extensions directory")
+    pta_file_path: Optional[str] = Field(None, description="Path to registered .pta file")
+    file_size_bytes: int = Field(0, description="Size of .pta file in bytes")
+    has_certificate: bool = Field(False, description="Whether digital certificate was generated")
+    app_id: str = Field("net.netacad.cisco.ipctest", description="Registered application identifier")
+    shared_secret: str = Field("cisco", description="Shared secret key")
+    privileges: List[str] = Field(default_factory=list, description="Configured security privileges")
+    loading_mode: str = Field("ON_DEMAND", description="Startup mode")
+
+
+class PTMPRegistrationGenerateRequest(BaseModel):
+    """Request payload to generate and register NAC ExApp metadata."""
+    app_id: str = Field("net.netacad.cisco.ipctest", description="Application ID")
+    shared_secret: str = Field("cisco", description="Shared secret")
+    app_name: str = Field("Network Auto-Configurator", description="Application display name")
+    version: str = Field("1.0", description="Version string")
+    pt_version: str = Field("9.0", description="Target Packet Tracer version")
+

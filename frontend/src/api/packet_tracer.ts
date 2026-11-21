@@ -12,6 +12,8 @@ import type {
   PTMPIpcConnectRequest,
   PTMPIpcStatusResponse,
   PTMPIpcDisconnectResponse,
+  PTMPRegistrationStatusResponse,
+  PTMPRegistrationGenerateRequest,
 } from '../types/packet_tracer';
 
 const BASE_PREFIX = '/api/packet-tracer';
@@ -58,5 +60,18 @@ export const connectIpc = async (
 export const disconnectIpc = async (): Promise<PTMPIpcDisconnectResponse> => {
   return apiFetch<PTMPIpcDisconnectResponse>(`${BASE_PREFIX}/ipc/disconnect`, {
     method: 'POST',
+  });
+};
+
+export const getRegistrationStatus = async (): Promise<PTMPRegistrationStatusResponse> => {
+  return apiFetch<PTMPRegistrationStatusResponse>(`${BASE_PREFIX}/registration/status`);
+};
+
+export const generateRegistration = async (
+  req: PTMPRegistrationGenerateRequest = {}
+): Promise<PTMPRegistrationStatusResponse> => {
+  return apiFetch<PTMPRegistrationStatusResponse>(`${BASE_PREFIX}/registration/generate`, {
+    method: 'POST',
+    body: JSON.stringify(req),
   });
 };

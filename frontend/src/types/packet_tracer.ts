@@ -115,3 +115,25 @@ export interface PTMPIpcDisconnectResponse {
   message: string;
 }
 
+export interface PTMPRegistrationStatusResponse {
+  is_registered: boolean;
+  meta_utility_found: boolean;
+  meta_utility_path: string | null;
+  extensions_dir: string | null;
+  pta_file_path: string | null;
+  file_size_bytes: number;
+  has_certificate: boolean;
+  app_id: string;
+  shared_secret: string;
+  privileges: string[];
+  loading_mode: string;
+}
+
+export interface PTMPRegistrationGenerateRequest {
+  app_id?: string;
+  shared_secret?: string;
+  app_name?: string;
+  version?: string;
+  pt_version?: string;
+}
+

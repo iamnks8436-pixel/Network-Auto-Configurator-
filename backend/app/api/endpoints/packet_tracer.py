@@ -12,6 +12,8 @@ from app.schemas.packet_tracer import (
     PTMPIpcConnectRequest,
     PTMPIpcStatusResponse,
     PTMPIpcDisconnectResponse,
+    PTMPRegistrationStatusResponse,
+    PTMPRegistrationGenerateRequest,
 )
 
 router = APIRouter(prefix="/packet-tracer", tags=["Packet Tracer Integration"])
@@ -113,5 +115,39 @@ def disconnect_ptmp_ipc() -> PTMPIpcDisconnectResponse:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to disconnect PTMP IPC: {str(e)}",
+        )
+
+
+@router.get("/registration/status", response_model=PTMPRegistrationStatusResponse)
+def get_packet_tracer_registration_status() -> PTMPRegistrationStatusResponse:
+    """Retrieve Cisco Packet Tracer ExApp metadata and registration (.pta) status."""
+    try:
+        return packet_tracer_bridge.get_registration_status()
+    except Exception as e:
+        logger.error(f"Error retrieving Packet Tracer registration status: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to retrieve registration status: {str(e)}",
+        )
+
+
+@router.post("/registration/generate", response_model=PTMPRegistrationStatusResponse)
+def generate_packet_tracer_registration(
+    request: PTMPRegistrationGenerateRequest = PTMPRegistrationGenerateRequest(),
+) -> PTMPRegistrationStatusResponse:
+    """Generate PKCS #12 certificate, build official Cisco cepMetaDoc, and sign .pta ExApp bundle using meta.exe."""
+    try:
+        return packet_tracer_bridge.generate_registration(request)
+    except FileNotFoundError as e:
+        logger.error(f"Required utility or directory not found for registration: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        )
+    except Exception as e:
+        logger.error(f"Failed to generate Packet Tracer registration package: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Registration generation failed: {str(e)}",
         )
 

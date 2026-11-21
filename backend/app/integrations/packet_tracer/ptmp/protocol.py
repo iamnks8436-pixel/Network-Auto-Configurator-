@@ -188,12 +188,18 @@ def parse_auth_status(tokens: List[str]) -> Tuple[bool, Optional[str]]:
     if len(tokens) < 2:
         return False, "Insufficient tokens in auth response"
 
+    # Check for compound response (e.g. status true followed by Cep Disabled)
+    joined = " ".join(tokens)
+    if "cep disabled" in joined.lower():
+        return False, "Application authenticated, but is currently disabled in Packet Tracer (Cep Disabled). Enable it under Extensions -> Configure Apps."
+
     msg_type = int(tokens[1]) if tokens[1].isdigit() else -1
 
     if msg_type == MSG_TYPE_AUTH_STATUS:
-        status_val = tokens[2].strip().lower() if len(tokens) > 2 else ""
-        is_authenticated = status_val == "true"
-        return is_authenticated, "Authentication successful" if is_authenticated else "Authentication rejected"
+        raw_val = tokens[2].strip() if len(tokens) > 2 else ""
+        first_token = raw_val.split("\x00")[0].strip().lower()
+        is_authenticated = (first_token == "true")
+        return is_authenticated, "Authentication successful" if is_authenticated else "Authentication rejected by Packet Tracer"
 
     if msg_type == MSG_TYPE_DISCONNECT:
         reason = tokens[2] if len(tokens) > 2 else ""
@@ -210,3 +216,4 @@ def build_keep_alive_frame() -> bytes:
 def build_disconnect_frame(reason: str = "Client disconnecting") -> bytes:
     """Construct PTMP Disconnect frame (Type 7)."""
     return build_frame(MSG_TYPE_DISCONNECT, f"{reason}\x00")
+

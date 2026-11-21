@@ -29,3 +29,4 @@ class PTMPNegotiationError(PTMPError):
 class PTMPAuthenticationError(PTMPError):
     """Raised when authentication challenge-response is rejected by Packet Tracer."""
     pass
+
