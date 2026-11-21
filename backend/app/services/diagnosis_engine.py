@@ -51,8 +51,36 @@ class DiagnosisEngine:
                             is_confirmed=True,
                             root_cause="Routing protocol configuration missing or interfaces unassigned.",
                             evidence=disc,
-                            suggested_correction=f"Re-apply static routes or OSPF configuration on {chk.device_name}.",
+                            suggested_correction=f"Re-apply static routes or OSPF/RIP configuration on {chk.device_name}.",
                             confidence_percent=95.0,
+                        )
+                    )
+                elif "missing from routing table" in disc:
+                    findings.append(
+                        DiagnosticFinding(
+                            finding_id=f"diag-{uuid.uuid4().hex[:8]}",
+                            target_device=chk.device_name,
+                            failed_objective="ROUTE_MISSING",
+                            symptom=f"Target network is missing from {chk.device_name} routing table.",
+                            is_confirmed=True,
+                            root_cause="Route prefix not announced or static route definition missing.",
+                            evidence=disc,
+                            suggested_correction=f"Inject missing network statement or static route into {chk.device_name}.",
+                            confidence_percent=95.0,
+                        )
+                    )
+                elif "No active OSPF neighbors" in disc:
+                    findings.append(
+                        DiagnosticFinding(
+                            finding_id=f"diag-{uuid.uuid4().hex[:8]}",
+                            target_device=chk.device_name,
+                            failed_objective="OSPF_NEIGHBOR_ADJACENCY",
+                            symptom=f"Router {chk.device_name} has zero active OSPF neighbor adjacencies.",
+                            is_confirmed=False,
+                            root_cause="OSPF hello packets suppressed by passive interface or mismatched area/timers.",
+                            evidence=disc,
+                            suggested_correction=f"Verify transit interfaces are not set to passive-interface on {chk.device_name}.",
+                            confidence_percent=85.0,
                         )
                     )
 

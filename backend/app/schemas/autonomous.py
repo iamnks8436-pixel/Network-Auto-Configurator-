@@ -125,7 +125,7 @@ class RoutingDesign(BaseModel):
     """Routing topology design."""
     protocol: str  # "STATIC", "OSPF", "EIGRP", "RIP"
     autonomous_system_or_area: Optional[str] = "0"
-    static_routes: List[Dict[str, str]] = Field(default_factory=list)
+    static_routes: List[Dict[str, Any]] = Field(default_factory=list)
     dynamic_networks: List[Dict[str, Any]] = Field(default_factory=list)
     router_ids: Dict[str, str] = Field(default_factory=dict)
 

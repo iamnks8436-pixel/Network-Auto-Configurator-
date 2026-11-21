@@ -80,46 +80,74 @@ class NetworkDesignEngine:
         elif "RIP" in intent.detected_protocols:
             selected_protocol = "RIP"
 
-        # Static routes calculation
-        routers_list = [d for d in devices_dict if "router" in str(d.get("device_role", "")).lower()]
-        static_routes_by_router = RoutingBuilder.calculate_static_routes(
-            routers=routers_list,
-            addressing_plan=addressing,
-            connections=connections_dict,
+        # Routing plan generation using RoutingEngine
+        from app.services.routing_engine import routing_engine
+        from app.schemas.routing import RoutingProtocolType
+
+        proto_enum = RoutingProtocolType.STATIC
+        if selected_protocol == "OSPF":
+            proto_enum = RoutingProtocolType.OSPF
+        elif selected_protocol == "EIGRP":
+            proto_enum = RoutingProtocolType.EIGRP
+        elif selected_protocol == "RIP":
+            proto_enum = RoutingProtocolType.RIP
+
+        # Synthesize routing plan
+        temp_design = NetworkDesign(
+            design_id="temp",
+            project_id=project_id,
+            title="temp",
+            subnets=subnets,
+            routing=RoutingDesign(protocol=selected_protocol),
+        )
+        plan_proto = routing_engine.design_routing_plan(
+            project_id=project_id,
+            topology=topology,
+            design=temp_design,
+            primary_protocol=proto_enum,
+            enable_floating_backup=True,
+            floating_distance=200,
         )
 
-        formatted_static_routes: List[Dict[str, str]] = []
-        for dev_id, routes in static_routes_by_router.items():
-            for r in routes:
+        formatted_static_routes: List[Dict[str, Any]] = []
+        for dev_id, profile in plan_proto.router_profiles.items():
+            for sr in profile.static_routes:
                 formatted_static_routes.append({
                     "device_id": dev_id,
-                    "destination_network": r.get("network", ""),
-                    "netmask": r.get("subnet_mask", ""),
-                    "next_hop": r.get("next_hop", ""),
+                    "destination_network": sr.destination_network,
+                    "netmask": sr.netmask,
+                    "next_hop": sr.next_hop,
+                    "exit_interface": sr.exit_interface,
+                    "administrative_distance": sr.administrative_distance,
+                    "is_floating": sr.is_floating,
+                    "is_default": sr.is_default,
+                    "description": sr.description,
                 })
 
-        # Dynamic routing (e.g. OSPF) networks
+        # Dynamic routing networks
         dynamic_networks: List[Dict[str, Any]] = []
         router_ids: Dict[str, str] = {}
-        r_index = 1
-        for dev in topology.devices:
-            if dev.type == "router":
-                router_ids[dev.id] = f"{r_index}.{r_index}.{r_index}.{r_index}"
-                r_index += 1
-                dev_ifaces = addressing.get(dev.id, {})
-                for if_name, if_data in dev_ifaces.items():
-                    net_str = if_data.get("network")
-                    pfx = if_data.get("prefix_length", 24)
-                    wildcard = "0.0.0.3" if pfx == 30 else "0.0.0.255"
-
-                    if net_str:
-                        dynamic_networks.append({
-                            "device_id": dev.id,
-                            "device_name": dev.name,
-                            "network": net_str,
-                            "wildcard": wildcard,
-                            "area": "0",
-                        })
+        for dev_id, profile in plan_proto.router_profiles.items():
+            if profile.ospf_config:
+                router_ids[dev_id] = profile.ospf_config.router_id or "1.1.1.1"
+                for onet in profile.ospf_config.networks:
+                    dynamic_networks.append({
+                        "device_id": dev_id,
+                        "device_name": profile.device_name,
+                        "network": onet.network,
+                        "wildcard": onet.wildcard_mask,
+                        "area": onet.area,
+                    })
+            elif profile.eigrp_config:
+                router_ids[dev_id] = profile.eigrp_config.router_id or "1.1.1.1"
+                for enet in profile.eigrp_config.networks:
+                    dynamic_networks.append({
+                        "device_id": dev_id,
+                        "device_name": profile.device_name,
+                        "network": enet.network,
+                        "wildcard": enet.wildcard_mask or "0.0.0.255",
+                        "area": "0",
+                    })
 
         routing_design = RoutingDesign(
             protocol=selected_protocol,

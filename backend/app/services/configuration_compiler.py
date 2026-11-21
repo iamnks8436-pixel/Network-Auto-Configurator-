@@ -112,7 +112,7 @@ class InterfaceConfigProvider(BaseConfigurationProvider):
 
 
 class StaticRoutingProvider(BaseConfigurationProvider):
-    """Generates static routes and default gateway configurations."""
+    """Generates standard, default, and floating static route configurations."""
 
     @property
     def feature(self) -> TechnologyFeature:
@@ -128,7 +128,7 @@ class StaticRoutingProvider(BaseConfigurationProvider):
         design: NetworkDesign,
         topology: UNTMTopology,
     ) -> List[ConfigurationOperation]:
-        if design.routing.protocol != "STATIC" or device.type != "router":
+        if design.routing.protocol not in ("STATIC", "DEFAULT", "FLOATING_STATIC") or device.type != "router":
             return []
 
         # Find static routes for this device
@@ -144,12 +144,20 @@ class StaticRoutingProvider(BaseConfigurationProvider):
                 "network": r.get("destination_network", ""),
                 "subnet_mask": r.get("netmask", ""),
                 "next_hop": r.get("next_hop", ""),
+                "exit_interface": r.get("exit_interface"),
+                "administrative_distance": r.get("administrative_distance", 1),
+                "name": r.get("name"),
             }
             for r in dev_routes
         ]
         cmds = ["configure terminal"]
         cmds.extend(IOSCommandBuilder.build_static_route_commands(routes_data))
         cmds.extend(["end", "write memory"])
+
+        has_floating = any(r.get("administrative_distance", 1) > 1 for r in routes_data)
+        desc = f"Deploy {len(routes_data)} static routes on {device.name or device.hostname}"
+        if has_floating:
+            desc += " (including floating backup routes)"
 
         return [
             ConfigurationOperation(
@@ -158,7 +166,7 @@ class StaticRoutingProvider(BaseConfigurationProvider):
                 device_name=device.name,
                 device_model=device.model or "CISCO2911",
                 technology=TechnologyFeature.STATIC_ROUTING,
-                objective_description=f"Deploy {len(routes_data)} static routes on {device.name or device.hostname}",
+                objective_description=desc,
                 commands=cmds,
                 prerequisites=["INTERFACES_UP"],
                 verification_command="show ip route static",
@@ -168,7 +176,7 @@ class StaticRoutingProvider(BaseConfigurationProvider):
 
 
 class OSPFProvider(BaseConfigurationProvider):
-    """Generates OSPFv2 dynamic routing configurations."""
+    """Generates OSPFv2 dynamic routing configurations with passive interfaces and area metrics."""
 
     @property
     def feature(self) -> TechnologyFeature:
@@ -188,19 +196,26 @@ class OSPFProvider(BaseConfigurationProvider):
             return []
 
         dev_nets = [
-            n for n in design.routing.dynamic_networks if n.get("device_id") == device.id
+            n for n in design.routing.dynamic_networks if str(n.get("device_id")) == str(device.id)
         ]
         if not dev_nets:
             return []
 
+        from app.services.routing_engine import routing_engine
+        _, access_ifs = routing_engine.classify_interfaces(device, topology)
+
         router_id = design.routing.router_ids.get(device.id, "1.1.1.1")
-        cmds = [
-            "configure terminal",
-            "router ospf 1",
-            f"router-id {router_id}",
-        ]
-        for n in dev_nets:
-            cmds.append(f"network {n['network']} {n['wildcard']} area {n['area']}")
+        cmds = ["configure terminal"]
+        cmds.extend(
+            IOSCommandBuilder.build_ospf_commands(
+                process_id=1,
+                router_id=router_id,
+                networks=dev_nets,
+                passive_interfaces=access_ifs,
+                default_information_originate=False,
+                reference_bandwidth_mbps=1000,
+            )
+        )
         cmds.extend(["end", "write memory"])
 
         return [
@@ -210,7 +225,7 @@ class OSPFProvider(BaseConfigurationProvider):
                 device_name=device.name,
                 device_model=device.model or "CISCO2911",
                 technology=TechnologyFeature.OSPF,
-                objective_description=f"Configure OSPF Area 0 routing on {device.name} (Router-ID: {router_id})",
+                objective_description=f"Configure OSPF Area 0 on {device.name} (Router-ID: {router_id}, {len(access_ifs)} passive LAN interfaces)",
                 commands=cmds,
                 prerequisites=["INTERFACES_UP"],
                 verification_command="show ip ospf neighbor",
@@ -220,7 +235,7 @@ class OSPFProvider(BaseConfigurationProvider):
 
 
 class EIGRPProvider(BaseConfigurationProvider):
-    """EIGRP Routing Provider interface (expanded in Task 14)."""
+    """Generates EIGRP dynamic routing configurations with passive interfaces."""
 
     @property
     def feature(self) -> TechnologyFeature:
@@ -238,8 +253,28 @@ class EIGRPProvider(BaseConfigurationProvider):
     ) -> List[ConfigurationOperation]:
         if design.routing.protocol != "EIGRP" or device.type != "router":
             return []
-        as_num = design.routing.autonomous_system_or_area or "100"
-        cmds = ["configure terminal", f"router eigrp {as_num}", "no auto-summary", "end", "write memory"]
+
+        as_num = int(design.routing.autonomous_system_or_area or 100)
+        from app.services.routing_engine import routing_engine
+        _, access_ifs = routing_engine.classify_interfaces(device, topology)
+
+        dev_nets = [
+            n for n in design.routing.dynamic_networks if str(n.get("device_id")) == str(device.id)
+        ]
+        router_id = design.routing.router_ids.get(device.id, "1.1.1.1")
+
+        cmds = ["configure terminal"]
+        cmds.extend(
+            IOSCommandBuilder.build_eigrp_commands(
+                as_number=as_num,
+                auto_summary=False,
+                networks=dev_nets,
+                passive_interfaces=access_ifs,
+                router_id=router_id,
+            )
+        )
+        cmds.extend(["end", "write memory"])
+
         return [
             ConfigurationOperation(
                 operation_id=f"op-{uuid.uuid4().hex[:8]}",
@@ -247,7 +282,7 @@ class EIGRPProvider(BaseConfigurationProvider):
                 device_name=device.name,
                 device_model=device.model or "CISCO2911",
                 technology=TechnologyFeature.EIGRP,
-                objective_description=f"Configure EIGRP AS {as_num} on {device.name}",
+                objective_description=f"Configure EIGRP AS {as_num} on {device.name} (no auto-summary, {len(access_ifs)} passive LAN interfaces)",
                 commands=cmds,
                 prerequisites=["INTERFACES_UP"],
                 verification_command="show ip eigrp neighbors",
@@ -256,7 +291,7 @@ class EIGRPProvider(BaseConfigurationProvider):
 
 
 class RIPProvider(BaseConfigurationProvider):
-    """RIPv2 Routing Provider interface (expanded in Task 15)."""
+    """Generates RIPv2 classless dynamic routing configurations."""
 
     @property
     def feature(self) -> TechnologyFeature:
@@ -274,7 +309,29 @@ class RIPProvider(BaseConfigurationProvider):
     ) -> List[ConfigurationOperation]:
         if design.routing.protocol != "RIP" or device.type != "router":
             return []
-        cmds = ["configure terminal", "router rip", "version 2", "no auto-summary", "end", "write memory"]
+
+        from app.services.routing_engine import routing_engine
+        _, access_ifs = routing_engine.classify_interfaces(device, topology)
+
+        # Collect unique networks attached to this router
+        dev_id_str = str(device.id)
+        rip_nets = []
+        for s in design.subnets:
+            if dev_id_str in s.assigned_interfaces:
+                rip_nets.append(s.network)
+
+        cmds = ["configure terminal"]
+        cmds.extend(
+            IOSCommandBuilder.build_rip_commands(
+                version=2,
+                auto_summary=False,
+                networks=sorted(list(set(rip_nets))),
+                passive_interfaces=access_ifs,
+                default_information_originate=False,
+            )
+        )
+        cmds.extend(["end", "write memory"])
+
         return [
             ConfigurationOperation(
                 operation_id=f"op-{uuid.uuid4().hex[:8]}",
@@ -282,7 +339,7 @@ class RIPProvider(BaseConfigurationProvider):
                 device_name=device.name,
                 device_model=device.model or "CISCO2911",
                 technology=TechnologyFeature.RIP,
-                objective_description=f"Configure RIPv2 routing on {device.name}",
+                objective_description=f"Configure RIPv2 on {device.name} (no auto-summary, {len(access_ifs)} passive LAN interfaces)",
                 commands=cmds,
                 prerequisites=["INTERFACES_UP"],
                 verification_command="show ip protocols",
@@ -495,6 +552,20 @@ class ConfigurationCompiler:
             is_validated=is_validated,
             validation_errors=validation_errors,
             validation_warnings=validation_warnings,
+        )
+
+    def compile_deployment_plan(
+        self,
+        design: NetworkDesign,
+        topology: UNTMTopology,
+        autonomy_mode: AutonomyMode = AutonomyMode.APPROVAL_REQUIRED,
+    ) -> DeploymentPlan:
+        """Convenience alias for compile_plan using design.project_id."""
+        return self.compile_plan(
+            project_id=design.project_id,
+            design=design,
+            topology=topology,
+            autonomy_mode=autonomy_mode,
         )
 
 

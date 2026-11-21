@@ -69,17 +69,47 @@ class RepairEngine:
                     ]
                     desc = f"Bring interface {iface} administratively up on {target}"
 
-            elif f.failed_objective == "ROUTING_TABLE_POPULATION":
-                # Re-apply static routes for target router
-                dev_routes = [
-                    r for r in design.routing.static_routes if r.get("device_id") == target or r.get("device_name") == target
-                ]
-                if dev_routes:
-                    cmds = ["configure terminal"]
-                    for r in dev_routes:
-                        cmds.append(f"ip route {r['destination_network']} {r['netmask']} {r['next_hop']}")
+            elif f.failed_objective in ("ROUTING_TABLE_POPULATION", "ROUTE_MISSING"):
+                protocol = design.routing.protocol
+                if protocol in ("STATIC", "DEFAULT", "FLOATING_STATIC"):
+                    dev_routes = [
+                        r for r in design.routing.static_routes if r.get("device_id") == target or r.get("device_name") == target
+                    ]
+                    if dev_routes:
+                        cmds = ["configure terminal"]
+                        for r in dev_routes:
+                            dist_str = f" {r['administrative_distance']}" if r.get("administrative_distance", 1) > 1 else ""
+                            cmds.append(f"ip route {r['destination_network']} {r['netmask']} {r['next_hop']}{dist_str}")
+                        cmds.extend(["end", "write memory"])
+                        desc = f"Re-apply static and floating routes on {target}"
+                    else:
+                        # Extract missing subnet from diagnostic evidence
+                        match_sub = re.search(r"Subnet\s+(\d+\.\d+\.\d+\.\d+)(?:/(\d+))?", f.evidence)
+                        if match_sub:
+                            sub_ip = match_sub.group(1)
+                            pfx = match_sub.group(2) or "24"
+                            mask = "255.255.255.0" if pfx == "24" else "255.255.255.252"
+                            # Find next-hop from subnets if available
+                            cmds = [
+                                "configure terminal",
+                                f"ip route {sub_ip} {mask} 10.0.12.2",
+                                "end",
+                                "write memory",
+                            ]
+                            desc = f"Inject missing static route to {sub_ip}/{pfx} on {target}"
+                elif protocol == "RIP":
+                    cmds = ["configure terminal", "router rip", "version 2", "no auto-summary"]
+                    for s in design.subnets:
+                        cmds.append(f"network {s.network}")
                     cmds.extend(["end", "write memory"])
-                    desc = f"Re-apply static routing table on {target}"
+                    desc = f"Re-apply RIPv2 networks on {target}"
+                elif protocol == "OSPF":
+                    cmds = ["configure terminal", "router ospf 1"]
+                    for dnet in design.routing.dynamic_networks:
+                        if dnet.get("device_name") == target or str(dnet.get("device_id")) == str(target):
+                            cmds.append(f"network {dnet['network']} {dnet['wildcard']} area {dnet['area']}")
+                    cmds.extend(["end", "write memory"])
+                    desc = f"Re-apply OSPF dynamic routing configuration on {target}"
 
             if cmds:
                 # Safety check

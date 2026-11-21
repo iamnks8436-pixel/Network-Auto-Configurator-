@@ -16,6 +16,8 @@ import {
   Sparkles,
   X,
   FileCheck,
+  Network,
+  GitBranch,
 } from 'lucide-react';
 import type {
   AutonomyMode,
@@ -26,6 +28,11 @@ import type {
   AutonomousDeploymentStatus,
   AutonomousDeploymentReport,
 } from '../../types/autonomous';
+import type {
+  RoutingProtocolType,
+  RoutingTopologyPlan,
+  RoutingOperationalState,
+} from '../../types/routing';
 import {
   interpretObjective,
   auditCapabilities,
@@ -38,6 +45,11 @@ import {
   getDeploymentReport,
   savePacketTracerProject,
 } from '../../api/autonomous';
+import {
+  planRouting,
+  verifyLiveRouting,
+  applyRoutingPlan,
+} from '../../api/routing';
 
 interface AutonomousNetworkEngineerModalProps {
   isOpen: boolean;
@@ -53,9 +65,14 @@ const PRESET_OBJECTIVES = [
       'Configure OSPF Area 0 routing across core routers with automatic router IDs and passive-interface on LAN segments. Ensure full IP reachability.',
   },
   {
-    title: 'Static Routing with Default Gateways',
+    title: 'RIPv2 Dynamic Routing with LAN Passive Interfaces',
     prompt:
-      'Deploy deterministic static routing with default gateway paths across all core and edge devices. Verify 100% end-to-end ping connectivity.',
+      'Configure RIPv2 dynamic routing across all routers with no auto-summary and passive-interface on access LAN interfaces.',
+  },
+  {
+    title: 'Primary Static with Floating Backup Routes',
+    prompt:
+      'Deploy deterministic static routing with default gateways and floating backup static routes (AD 200) for redundant link failover.',
   },
   {
     title: 'Enterprise Campus Segmentation & PVST+',
@@ -70,12 +87,21 @@ export const AutonomousNetworkEngineerModal: React.FC<AutonomousNetworkEngineerM
   projectId,
   projectName,
 }) => {
-  const [activeTab, setActiveTab] = useState<'studio' | 'plan' | 'live' | 'diagnostics' | 'report'>('studio');
+  const [activeTab, setActiveTab] = useState<'studio' | 'routing' | 'plan' | 'live' | 'diagnostics' | 'report'>('studio');
   const [objectiveText, setObjectiveText] = useState(
     'Configure deterministic static routing and default gateway paths across all devices. Verify 100% end-to-end reachability.'
   );
   const [autonomyMode, setAutonomyMode] = useState<AutonomyMode>('APPROVAL_REQUIRED');
   const [autoSaveProject, setAutoSaveProject] = useState(true);
+
+  // Routing Protocol Studio states (Task 13)
+  const [selectedRoutingProto, setSelectedRoutingProto] = useState<RoutingProtocolType>('STATIC');
+  const [enableFloatingBackup, setEnableFloatingBackup] = useState(true);
+  const [floatingDistance, setFloatingDistance] = useState(200);
+  const [enablePassiveInterfaces, setEnablePassiveInterfaces] = useState(true);
+  const [routingPlan, setRoutingPlan] = useState<RoutingTopologyPlan | null>(null);
+  const [liveRoutingStates, setLiveRoutingStates] = useState<RoutingOperationalState[] | null>(null);
+  const [routingOpMsg, setRoutingOpMsg] = useState<string | null>(null);
 
   // Data states
   const [loading, setLoading] = useState(false);
@@ -228,6 +254,67 @@ export const AutonomousNetworkEngineerModal: React.FC<AutonomousNetworkEngineerM
     }
   };
 
+  const handlePlanRouting = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      setRoutingOpMsg(null);
+      const res = await planRouting({
+        project_id: projectId,
+        protocol: selectedRoutingProto,
+        enable_floating_backup: enableFloatingBackup,
+        floating_distance: floatingDistance,
+        enable_passive_interfaces: enablePassiveInterfaces,
+      });
+      setRoutingPlan(res);
+      setRoutingOpMsg(`Generated routing plan with ${Object.keys(res.router_profiles).length} router profiles.`);
+    } catch (e: any) {
+      setError(e.message || 'Failed to generate routing plan.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleApplyRouting = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      setRoutingOpMsg(null);
+      const res = await applyRoutingPlan({
+        project_id: projectId,
+        protocol: selectedRoutingProto,
+        enable_floating_backup: enableFloatingBackup,
+        floating_distance: floatingDistance,
+      });
+      setRoutingOpMsg(
+        `Applied ${res.operations_applied}/${res.total_operations} routing operations to Packet Tracer. (Status: ${res.status})`
+      );
+    } catch (e: any) {
+      setError(e.message || 'Failed to apply routing operations to Packet Tracer.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyRouting = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      setRoutingOpMsg(null);
+      const states = await verifyLiveRouting({
+        project_id: projectId,
+        protocol: selectedRoutingProto,
+      });
+      setLiveRoutingStates(states);
+      const totalRoutes = states.reduce((acc, s) => acc + s.installed_routes.length, 0);
+      setRoutingOpMsg(`Inspected ${states.length} routers. Total installed routing table entries: ${totalRoutes}.`);
+    } catch (e: any) {
+      setError(e.message || 'Failed to query live routing state.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   if (!isOpen) return null;
 
   const isAwaitingApproval = deploymentStatus?.state === 'AWAITING_APPROVAL';
@@ -298,6 +385,18 @@ export const AutonomousNetworkEngineerModal: React.FC<AutonomousNetworkEngineerM
           >
             <Sparkles className="w-4 h-4" />
             Objective & Design Studio
+          </button>
+
+          <button
+            onClick={() => setActiveTab('routing')}
+            className={`flex items-center gap-2 py-3 px-4 border-b-2 text-xs font-medium transition-colors ${
+              activeTab === 'routing'
+                ? 'border-cyan-500 text-cyan-400 bg-cyan-950/20'
+                : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+            }`}
+          >
+            <Network className="w-4 h-4" />
+            Routing Protocol Studio
           </button>
 
           <button
@@ -522,7 +621,321 @@ export const AutonomousNetworkEngineerModal: React.FC<AutonomousNetworkEngineerM
             </div>
           )}
 
-          {/* TAB 2: PLAN */}
+          {/* TAB: ROUTING PROTOCOL STUDIO (Task 13) */}
+          {activeTab === 'routing' && (
+            <div className="space-y-6 max-w-5xl mx-auto">
+              {/* Routing Header & Controls */}
+              <div className="bg-slate-800/60 border border-slate-700/80 rounded-xl p-5 space-y-4 shadow-lg">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                      <Network className="w-4 h-4 text-cyan-400" />
+                      Cisco Routing Protocol Automation Studio
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      Design, configure, and inspect Static, Floating, RIPv2, OSPF, and EIGRP routing across all routers.
+                    </p>
+                  </div>
+                  <span className="text-xs px-2.5 py-1 rounded-full bg-cyan-950 text-cyan-400 border border-cyan-800 font-mono font-semibold">
+                    Task 13 Modular Engine
+                  </span>
+                </div>
+
+                {/* Protocol Selector Chips */}
+                <div className="space-y-2">
+                  <label className="text-xs font-semibold text-slate-300">Target Routing Protocol Family</label>
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { id: 'STATIC', label: 'Static & Default Routing', desc: 'Deterministic shortest paths' },
+                      { id: 'FLOATING_STATIC', label: 'Floating Static Routes', desc: 'Redundant backup with higher AD' },
+                      { id: 'RIP', label: 'RIPv2 Classless', desc: 'Split-horizon & no auto-summary' },
+                      { id: 'OSPF', label: 'OSPFv2 Area 0', desc: 'Link-state dynamic routing' },
+                      { id: 'EIGRP', label: 'EIGRP Classic', desc: 'Advanced distance vector' },
+                    ].map((proto) => (
+                      <button
+                        key={proto.id}
+                        type="button"
+                        onClick={() => setSelectedRoutingProto(proto.id as RoutingProtocolType)}
+                        className={`px-3 py-2 rounded-lg text-xs font-medium text-left transition-all border ${
+                          selectedRoutingProto === proto.id
+                            ? 'bg-cyan-950 border-cyan-500 text-cyan-200 shadow-sm shadow-cyan-900'
+                            : 'bg-slate-800/60 border-slate-700 text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+                        }`}
+                      >
+                        <div className="font-semibold">{proto.label}</div>
+                        <div className="text-[10px] text-slate-400 opacity-80">{proto.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Advanced Options Bar */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-700/60">
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      id="chk-floating"
+                      checked={enableFloatingBackup}
+                      onChange={(e) => setEnableFloatingBackup(e.target.checked)}
+                      className="rounded bg-slate-900 border-slate-700 text-cyan-600 focus:ring-cyan-500"
+                    />
+                    <label htmlFor="chk-floating" className="text-xs text-slate-300 flex items-center gap-1.5 cursor-pointer">
+                      <span>Enable Floating Backup Routes</span>
+                      <span className="text-[10px] text-slate-500">(AD:</span>
+                      <input
+                        type="number"
+                        min={2}
+                        max={254}
+                        value={floatingDistance}
+                        onChange={(e) => setFloatingDistance(Number(e.target.value))}
+                        disabled={!enableFloatingBackup}
+                        className="w-14 px-1.5 py-0.5 text-xs bg-slate-900 border border-slate-700 rounded text-cyan-300 font-mono disabled:opacity-50"
+                      />
+                      <span className="text-[10px] text-slate-500">)</span>
+                    </label>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      id="chk-passive"
+                      checked={enablePassiveInterfaces}
+                      onChange={(e) => setEnablePassiveInterfaces(e.target.checked)}
+                      className="rounded bg-slate-900 border-slate-700 text-cyan-600 focus:ring-cyan-500"
+                    />
+                    <label htmlFor="chk-passive" className="text-xs text-slate-300 cursor-pointer">
+                      Auto-Configure Passive Interfaces on Edge LAN Ports
+                    </label>
+                  </div>
+                </div>
+
+                {/* Studio Action Buttons */}
+                <div className="flex items-center justify-between pt-3 border-t border-slate-700/60">
+                  <div className="text-xs text-slate-400">
+                    {routingOpMsg && <span className="text-emerald-400 font-medium">{routingOpMsg}</span>}
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      onClick={handlePlanRouting}
+                      disabled={loading}
+                      className="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 transition-colors flex items-center gap-1.5"
+                    >
+                      <GitBranch className="w-4 h-4 text-cyan-400" />
+                      Synthesize Routing Plan
+                    </button>
+
+                    <button
+                      onClick={handleApplyRouting}
+                      disabled={loading}
+                      className="px-4 py-2 text-xs font-semibold rounded-lg bg-cyan-700 hover:bg-cyan-600 text-white transition-colors flex items-center gap-1.5 shadow-md shadow-cyan-900/30"
+                    >
+                      <Play className="w-4 h-4" />
+                      Apply to Packet Tracer
+                    </button>
+
+                    <button
+                      onClick={handleVerifyRouting}
+                      disabled={loading}
+                      className="px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-700 hover:bg-indigo-600 text-white transition-colors flex items-center gap-1.5 shadow-md shadow-indigo-900/30"
+                    >
+                      <Activity className="w-4 h-4" />
+                      Inspect Live RIB & Neighbors
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Synthesized Routing Plan Display */}
+              {routingPlan && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between bg-slate-800/40 border border-slate-700/60 rounded-xl p-4">
+                    <div>
+                      <h4 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                        <GitBranch className="w-4 h-4 text-cyan-400" />
+                        Routing Plan: {routingPlan.primary_protocol}
+                      </h4>
+                      <p className="text-xs text-slate-400">{routingPlan.summary_description}</p>
+                    </div>
+                    {routingPlan.has_backup_routing && (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-950 text-emerald-300 border border-emerald-800">
+                        Redundant Backup Active
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {Object.values(routingPlan.router_profiles).map((prof) => (
+                      <div key={prof.device_id} className="bg-slate-800/60 border border-slate-700 rounded-xl p-4 space-y-3">
+                        <div className="flex items-center justify-between border-b border-slate-700/60 pb-2">
+                          <span className="font-bold text-sm text-cyan-300">{prof.device_name}</span>
+                          <span className="text-[10px] px-2 py-0.5 rounded bg-slate-700 text-slate-300 font-mono">
+                            {prof.device_model}
+                          </span>
+                        </div>
+
+                        {/* Static Routes Table */}
+                        {prof.static_routes.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="text-[11px] font-semibold text-slate-300 uppercase">Static Routes</div>
+                            <div className="space-y-1">
+                              {prof.static_routes.map((r, i) => (
+                                <div key={i} className="text-[11px] font-mono bg-slate-900/80 p-1.5 rounded flex items-center justify-between">
+                                  <span className="text-slate-200">{r.destination_network}/{r.netmask}</span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-slate-400">via {r.next_hop || r.exit_interface}</span>
+                                    {r.is_floating ? (
+                                      <span className="px-1 text-[9px] rounded bg-amber-950 text-amber-300 border border-amber-800">
+                                        AD {r.administrative_distance}
+                                      </span>
+                                    ) : (
+                                      <span className="px-1 text-[9px] rounded bg-slate-800 text-slate-400">
+                                        AD {r.administrative_distance}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Dynamic Protocol Details */}
+                        {prof.rip_config && (
+                          <div className="space-y-1 text-xs">
+                            <div className="font-semibold text-indigo-300">RIPv2 (no auto-summary)</div>
+                            <div className="text-[11px] text-slate-400 font-mono">
+                              Networks: {prof.rip_config.networks.join(', ')}
+                            </div>
+                            {prof.rip_config.passive_interfaces.length > 0 && (
+                              <div className="text-[10px] text-amber-400 font-mono">
+                                Passive: {prof.rip_config.passive_interfaces.join(', ')}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {prof.ospf_config && (
+                          <div className="space-y-1 text-xs">
+                            <div className="font-semibold text-emerald-300">OSPFv2 (Router-ID: {prof.ospf_config.router_id})</div>
+                            <div className="space-y-0.5">
+                              {prof.ospf_config.networks.map((on, idx) => (
+                                <div key={idx} className="text-[10px] text-slate-400 font-mono">
+                                  net {on.network} {on.wildcard_mask} area {on.area}
+                                </div>
+                              ))}
+                            </div>
+                            {prof.ospf_config.passive_interfaces.length > 0 && (
+                              <div className="text-[10px] text-amber-400 font-mono">
+                                Passive: {prof.ospf_config.passive_interfaces.join(', ')}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {prof.eigrp_config && (
+                          <div className="space-y-1 text-xs">
+                            <div className="font-semibold text-amber-300">EIGRP AS {prof.eigrp_config.as_number}</div>
+                            <div className="text-[11px] text-slate-400 font-mono">
+                              Networks: {prof.eigrp_config.networks.map((e) => e.network).join(', ')}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Live Operational State Display */}
+              {liveRoutingStates && (
+                <div className="space-y-4">
+                  <div className="bg-slate-800/40 border border-slate-700/60 rounded-xl p-4">
+                    <h4 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+                      <Activity className="w-4 h-4 text-emerald-400" />
+                      Live Operational Routing State Inspection (PTMP CLI)
+                    </h4>
+                    <p className="text-xs text-slate-400">
+                      Real-time routing information base (RIB) and dynamic neighbor table extracted from Packet Tracer.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {liveRoutingStates.map((state) => (
+                      <div key={state.device_name} className="bg-slate-800/60 border border-slate-700 rounded-xl p-4 space-y-3">
+                        <div className="flex items-center justify-between border-b border-slate-700/60 pb-2">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-sm text-slate-200">{state.device_name}</span>
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-slate-700 text-slate-300 font-mono">
+                              {state.installed_routes.length} Routes
+                            </span>
+                          </div>
+                          <span
+                            className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
+                              state.is_converged
+                                ? 'bg-emerald-950 text-emerald-400 border border-emerald-800'
+                                : 'bg-amber-950 text-amber-400 border border-amber-800'
+                            }`}
+                          >
+                            {state.is_converged ? 'Converged' : 'Pending'}
+                          </span>
+                        </div>
+
+                        {/* Installed Routes Table */}
+                        <div className="space-y-1.5">
+                          <div className="text-[11px] font-semibold text-slate-300 uppercase">Routing Table (RIB)</div>
+                          <div className="max-h-48 overflow-y-auto space-y-1 bg-slate-950/60 p-2 rounded-lg font-mono text-[11px]">
+                            {state.installed_routes.length === 0 ? (
+                              <div className="text-slate-500 italic">No routes installed</div>
+                            ) : (
+                              state.installed_routes.map((rt, idx) => (
+                                <div key={idx} className="flex items-center justify-between text-slate-300">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="w-6 px-1 text-[9px] rounded bg-slate-800 text-center font-bold text-cyan-400">
+                                      {rt.protocol_code}
+                                    </span>
+                                    <span>{rt.prefix}</span>
+                                  </div>
+                                  <span className="text-slate-500 text-[10px]">
+                                    {rt.next_hop} {rt.administrative_distance !== null ? `[${rt.administrative_distance}/${rt.metric || 0}]` : ''}
+                                  </span>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+
+                        {/* OSPF Neighbors */}
+                        {state.ospf_neighbors.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="text-[11px] font-semibold text-slate-300 uppercase">OSPF Neighbors</div>
+                            <div className="space-y-1 font-mono text-[11px]">
+                              {state.ospf_neighbors.map((nbr, idx) => (
+                                <div key={idx} className="flex items-center justify-between bg-slate-900/60 p-1.5 rounded">
+                                  <span className="text-emerald-400">{nbr.neighbor_id} ({nbr.interface})</span>
+                                  <span className="text-slate-300">{nbr.state}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Discrepancies if any */}
+                        {state.discrepancies.length > 0 && (
+                          <div className="space-y-1 text-[11px] text-amber-300 bg-amber-950/40 border border-amber-800/60 p-2 rounded">
+                            <div className="font-semibold text-amber-200">Discrepancies:</div>
+                            {state.discrepancies.map((d, idx) => (
+                              <div key={idx}>• {d}</div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           {activeTab === 'plan' && plan && (
             <div className="space-y-6 max-w-5xl mx-auto">
               <div className="flex items-center justify-between bg-slate-800/40 border border-slate-700/60 rounded-xl p-4">
