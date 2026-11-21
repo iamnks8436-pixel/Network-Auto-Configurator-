@@ -1,4 +1,5 @@
 """Low-level Cisco Packet Tracer workspace and PTMP IPC interaction engine."""
+import time
 import threading
 from typing import List, Tuple, Any, Optional
 from app.core.logging import logger
@@ -75,39 +76,56 @@ class PacketTracerWorkspaceClient:
 
         try:
             self.client.transport.send_frame(frame)
-            raw_resp = self.client.transport.recv_frame(timeout=timeout)
         except Exception as e:
             logger.error(f"PTMP transport error during IPC call: {e}")
             raise PTMPConnectionError(f"Communication failure during IPC call: {e}") from e
 
-        tokens = parse_tokens(raw_resp)
-        if len(tokens) < 2:
-            return False, None, "Truncated response received from Packet Tracer"
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            remaining = max(0.1, deadline - time.time())
+            try:
+                raw_resp = self.client.transport.recv_frame(timeout=remaining)
+            except Exception as e:
+                logger.error(f"PTMP transport error during IPC call receive: {e}")
+                raise PTMPConnectionError(f"Communication failure during IPC call: {e}") from e
 
-        msg_type = int(tokens[1]) if tokens[1].isdigit() else -1
+            tokens = parse_tokens(raw_resp)
+            if len(tokens) < 2:
+                continue
 
-        # Check for IPCResponseLTV (102)
-        if msg_type == MSG_TYPE_IPC_RESPONSE:
-            # Check for Pair (Type 14): [<len>, 102, <msg_id>, 14, <type1>, <val1>, <type2>, <val2>]
-            if len(tokens) >= 6 and tokens[3] == "14":
-                val1 = tokens[5]
-                val2 = tokens[7] if len(tokens) > 7 else ""
-                return True, (val1, val2), None
-            # Response tokens: [<len>, 102, <msg_id>, <optional_type>, <optional_value>]
-            elif len(tokens) >= 5:
-                return True, tokens[4], None
-            elif len(tokens) == 4:
-                return True, tokens[3], None
-            else:
-                return True, None, None
+            msg_type = int(tokens[1]) if tokens[1].isdigit() else -1
 
-        # Check for IPCErrorLTV (101)
-        if msg_type == MSG_TYPE_IPC_ERROR:
-            source = tokens[3] if len(tokens) > 3 else "PacketTracer"
-            err_msg = tokens[4] if len(tokens) > 4 else "Unspecified IPC error"
-            return False, None, f"{source}: {err_msg}"
+            # Asynchronous Event (Type 103): buffer into client's event queue
+            if msg_type == 103:
+                if not hasattr(self.client, "event_queue"):
+                    self.client.event_queue = []
+                self.client.event_queue.append(raw_resp)
+                continue
 
-        return False, None, f"Unexpected PTMP response message type {msg_type}"
+            # Check for IPCResponseLTV (102)
+            if msg_type == MSG_TYPE_IPC_RESPONSE:
+                # Check for Pair (Type 14): [<len>, 102, <msg_id>, 14, <type1>, <val1>, <type2>, <val2>]
+                if len(tokens) >= 6 and tokens[3] == "14":
+                    val1 = tokens[5]
+                    val2 = tokens[7] if len(tokens) > 7 else ""
+                    return True, (val1, val2), None
+                # Response tokens: [<len>, 102, <msg_id>, <optional_type>, <optional_value>]
+                elif len(tokens) >= 5:
+                    return True, tokens[4], None
+                elif len(tokens) == 4:
+                    return True, tokens[3], None
+                else:
+                    return True, None, None
+
+            # Check for IPCErrorLTV (101)
+            if msg_type == MSG_TYPE_IPC_ERROR:
+                source = tokens[3] if len(tokens) > 3 else "PacketTracer"
+                err_msg = tokens[4] if len(tokens) > 4 else "Unspecified IPC error"
+                return False, None, f"{source}: {err_msg}"
+
+            return False, None, f"Unexpected PTMP response message type {msg_type}"
+
+        return False, None, f"IPC call (msg_id={msg_id}) timed out waiting for response"
 
     def add_device(self, device_type: int, model: str, x: float, y: float) -> str:
         """Create a new network device on the Packet Tracer Logical Workspace canvas.

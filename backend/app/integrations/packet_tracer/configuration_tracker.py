@@ -241,3 +241,4 @@ class PacketTracerConfigurationTracker:
 
 # Global singleton tracker
 configuration_tracker = PacketTracerConfigurationTracker()
+

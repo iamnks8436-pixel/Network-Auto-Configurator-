@@ -350,4 +350,128 @@ class PTMPConfigCancelResponse(BaseModel):
     message: str
 
 
+# ==============================================================================
+# TASK 11: Live Network Connectivity Testing & Validation Schemas
+# ==============================================================================
+
+class ConnectivityHopInfo(BaseModel):
+    """Hop details from a traceroute test."""
+    hop_number: int
+    latency_ms: Optional[float] = None
+    ip_address: str
+    resolved_device: Optional[str] = None
+
+
+class ConnectivityTestItem(BaseModel):
+    """An individual network reachability test definition and outcome."""
+    test_id: str
+    category: str = Field(..., description="'default_gateway', 'local_subnet', 'router_p2p', 'inter_subnet', 'server_reachability'")
+    test_type: str = Field("ping", description="'ping' or 'traceroute'")
+    source_device_id: str
+    source_device_name: str
+    source_device_role: str
+    source_ip: str
+    target_device_id: str
+    target_device_name: str
+    target_device_role: str
+    target_ip: str
+    command: str
+    expected_path: List[str] = Field(default_factory=list)
+    status: str = Field("pending", description="'pending', 'running', 'passed', 'failed', 'timeout', 'unsupported'")
+    raw_output: str = ""
+    packets_sent: int = 0
+    packets_received: int = 0
+    packet_loss_percent: float = 0.0
+    min_rtt_ms: Optional[float] = None
+    avg_rtt_ms: Optional[float] = None
+    max_rtt_ms: Optional[float] = None
+    hops: List[ConnectivityHopInfo] = Field(default_factory=list)
+    duration_seconds: float = 0.0
+    diagnostic: Optional[str] = None
+    potential_causes: List[str] = Field(default_factory=list)
+    remediation_suggestions: List[str] = Field(default_factory=list)
+    executed_at: Optional[datetime] = None
+
+
+class ConnectivityMatrixCell(BaseModel):
+    """Point-to-point communication cell in the connectivity matrix."""
+    source_device: str
+    target_device: str
+    status: str = Field("not_tested", description="'pass', 'fail', 'timeout', 'not_tested', 'unsupported'")
+    loss_percent: Optional[float] = None
+    rtt_avg_ms: Optional[float] = None
+
+
+class ConnectivityMatrix(BaseModel):
+    """NxN communication grid between all network nodes."""
+    device_names: List[str]
+    cells: List[ConnectivityMatrixCell]
+    pass_rate_percent: float = 0.0
+
+
+class DeviceDiagnosticInfo(BaseModel):
+    """Live state inspection and diagnostics for an individual device."""
+    device_name: str
+    device_role: str
+    ip_addresses: List[str] = Field(default_factory=list)
+    default_gateway: Optional[str] = None
+    interfaces_up: List[str] = Field(default_factory=list)
+    interfaces_down: List[str] = Field(default_factory=list)
+    arp_entries: List[Dict[str, str]] = Field(default_factory=list)
+    static_routes: List[Dict[str, str]] = Field(default_factory=list)
+    vlans: List[Dict[str, Any]] = Field(default_factory=list)
+    status: str = Field("healthy", description="'healthy', 'warning', 'error', 'unverified'")
+    issues_found: List[str] = Field(default_factory=list)
+
+
+class ConnectivityPreviewResponse(BaseModel):
+    """Generated test blueprint before running live connectivity validation."""
+    project_id: str
+    project_name: str
+    ipc_ready: bool
+    devices_ready: bool
+    links_ready: bool
+    total_tests: int
+    categories: List[str]
+    tests: List[ConnectivityTestItem]
+    matrix: ConnectivityMatrix
+    warnings: List[str] = Field(default_factory=list)
+
+
+class ConnectivityRunRequest(BaseModel):
+    """Options for executing live network validation tests."""
+    test_ids: Optional[List[str]] = Field(None, description="Subset of test IDs to run; runs all planned tests if omitted")
+    categories: Optional[List[str]] = Field(None, description="Subset of categories to run (e.g. ['default_gateway', 'server_reachability'])")
+    retry_failed_only: bool = Field(False, description="Only rerun tests that previously failed or timed out")
+    include_traceroute: bool = Field(True, description="Execute traceroute diagnostics on inter-subnet paths")
+    timeout_per_test_sec: float = Field(8.0, description="Maximum wait time in seconds per connectivity test")
+
+
+class ConnectivityStatusResponse(BaseModel):
+    """Live execution status, results, and diagnostics of network validation."""
+    project_id: str
+    run_id: str
+    status: str = Field(..., description="'idle', 'running', 'completed', 'partial', 'failed', 'cancelled'")
+    total_tests: int
+    passed_count: int
+    failed_count: int
+    timeout_count: int
+    unsupported_count: int
+    pass_rate_percent: float = 0.0
+    tests: List[ConnectivityTestItem]
+    matrix: ConnectivityMatrix
+    device_diagnostics: List[DeviceDiagnosticInfo]
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    duration_seconds: float = 0.0
+    message: str
+
+
+class ConnectivityCancelResponse(BaseModel):
+    """Response returned upon cancelling an ongoing connectivity test run."""
+    success: bool
+    message: str
+
+
+
 

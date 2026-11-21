@@ -16,6 +16,8 @@ from app.integrations.packet_tracer.link_builder import PacketTracerLinkBuilder
 from app.integrations.packet_tracer.connection_tracker import connection_tracker
 from app.integrations.packet_tracer.configuration_executor import PacketTracerConfigurationExecutor
 from app.integrations.packet_tracer.configuration_tracker import configuration_tracker
+from app.integrations.packet_tracer.connectivity_executor import PacketTracerConnectivityExecutor
+from app.integrations.packet_tracer.connectivity_tracker import connectivity_tracker
 from app.schemas.packet_tracer import (
     PacketTracerStatusResponse,
     PacketTracerLaunchRequest,
@@ -40,6 +42,10 @@ from app.schemas.packet_tracer import (
     PTMPConfigApplyRequest,
     PTMPConfigStatusResponse,
     PTMPConfigCancelResponse,
+    ConnectivityPreviewResponse,
+    ConnectivityRunRequest,
+    ConnectivityStatusResponse,
+    ConnectivityCancelResponse,
 )
 
 
@@ -62,6 +68,8 @@ class PacketTracerBridge:
         self.device_builder = PacketTracerDeviceBuilder(ipc_client=self.ipc_client, tracker=build_tracker)
         self.link_builder = PacketTracerLinkBuilder(ipc_client=self.ipc_client, tracker=connection_tracker)
         self.configuration_executor = PacketTracerConfigurationExecutor(ipc_client=self.ipc_client, tracker=configuration_tracker)
+        self.connectivity_executor = PacketTracerConnectivityExecutor(ipc_client=self.ipc_client, tracker=connectivity_tracker)
+
 
     def get_status(self) -> PacketTracerStatusResponse:
         """Query aggregate health, installation validity, and running processes."""
@@ -251,6 +259,42 @@ class PacketTracerBridge:
         success = self.configuration_executor.cancel_configuration(project_id=project_id)
         msg = "Cancellation requested." if success else "No active configuration task found to cancel."
         return PTMPConfigCancelResponse(success=success, message=msg)
+
+    def preview_connectivity(
+        self,
+        project_id: str,
+        db: Session,
+        include_traceroute: bool = True,
+    ) -> ConnectivityPreviewResponse:
+        """Generate network validation and connectivity test plan for a project."""
+        return self.connectivity_executor.preview_connectivity(
+            project_id=project_id,
+            db=db,
+            include_traceroute=include_traceroute,
+        )
+
+    def run_connectivity(
+        self,
+        project_id: str,
+        req: ConnectivityRunRequest,
+        db: Session,
+    ) -> ConnectivityStatusResponse:
+        """Execute live network connectivity and validation tests in Packet Tracer."""
+        return self.connectivity_executor.execute_connectivity(
+            project_id=project_id,
+            req=req,
+            db=db,
+        )
+
+    def get_connectivity_status(self, project_id: str, db: Session) -> ConnectivityStatusResponse:
+        """Retrieve live network connectivity test results, matrix, and diagnostics."""
+        return self.connectivity_executor.tracker.get_status(project_id=project_id, db=db)
+
+    def cancel_connectivity(self, project_id: str) -> ConnectivityCancelResponse:
+        """Request cancellation of an active network validation run."""
+        success = self.connectivity_executor.cancel_connectivity(project_id=project_id)
+        msg = "Cancellation requested." if success else "No active connectivity test run found to cancel."
+        return ConnectivityCancelResponse(success=success, message=msg)
 
 
 # Global bridge singleton for reuse across endpoints

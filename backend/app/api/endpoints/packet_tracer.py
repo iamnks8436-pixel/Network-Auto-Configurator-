@@ -1,4 +1,5 @@
 """FastAPI endpoints for Cisco Packet Tracer 9.0.0 integration bridge."""
+from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.db.database import get_db
@@ -29,6 +30,12 @@ from app.schemas.packet_tracer import (
     PTMPConfigApplyRequest,
     PTMPConfigStatusResponse,
     PTMPConfigCancelResponse,
+    ConnectivityPreviewResponse,
+    ConnectivityRunRequest,
+    ConnectivityStatusResponse,
+    ConnectivityCancelResponse,
+    ConnectivityMatrix,
+    ConnectivityTestItem,
 )
 
 router = APIRouter(prefix="/packet-tracer", tags=["Packet Tracer Integration"])
@@ -411,6 +418,141 @@ def cancel_configuration(project_id: str) -> PTMPConfigCancelResponse:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to cancel network configuration: {str(e)}",
         )
+
+
+# ==============================================================================
+# TASK 11 — LIVE NETWORK CONNECTIVITY & VALIDATION ENDPOINTS
+# ==============================================================================
+
+@router.post("/projects/{project_id}/connectivity/preview", response_model=ConnectivityPreviewResponse)
+def preview_connectivity(
+    project_id: str,
+    include_traceroute: bool = True,
+    db: Session = Depends(get_db),
+) -> ConnectivityPreviewResponse:
+    """Plan network connectivity tests without executing commands."""
+    try:
+        return packet_tracer_bridge.preview_connectivity(
+            project_id=project_id,
+            db=db,
+            include_traceroute=include_traceroute,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except Exception as e:
+        logger.error(f"Error generating connectivity preview for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate connectivity preview: {str(e)}",
+        )
+
+
+@router.post("/projects/{project_id}/connectivity/run", response_model=ConnectivityStatusResponse)
+def run_connectivity(
+    project_id: str,
+    req: ConnectivityRunRequest,
+    db: Session = Depends(get_db),
+) -> ConnectivityStatusResponse:
+    """Execute live network validation and reachability tests in Packet Tracer."""
+    try:
+        return packet_tracer_bridge.run_connectivity(project_id=project_id, req=req, db=db)
+    except PTMPError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except Exception as e:
+        logger.error(f"Error executing connectivity tests for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to execute connectivity tests: {str(e)}",
+        )
+
+
+@router.get("/projects/{project_id}/connectivity/status", response_model=ConnectivityStatusResponse)
+def get_connectivity_status(
+    project_id: str,
+    db: Session = Depends(get_db),
+) -> ConnectivityStatusResponse:
+    """Retrieve current or persisted network connectivity test execution status."""
+    try:
+        return packet_tracer_bridge.get_connectivity_status(project_id=project_id, db=db)
+    except Exception as e:
+        logger.error(f"Error querying connectivity status for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to query connectivity status: {str(e)}",
+        )
+
+
+@router.get("/projects/{project_id}/connectivity/results", response_model=List[ConnectivityTestItem])
+def get_connectivity_results(
+    project_id: str,
+    db: Session = Depends(get_db),
+) -> List[ConnectivityTestItem]:
+    """Retrieve individual test results and CLI outputs for a project."""
+    try:
+        status_resp = packet_tracer_bridge.get_connectivity_status(project_id=project_id, db=db)
+        return status_resp.tests
+    except Exception as e:
+        logger.error(f"Error querying connectivity results for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to query connectivity results: {str(e)}",
+        )
+
+
+@router.get("/projects/{project_id}/connectivity/matrix", response_model=ConnectivityMatrix)
+def get_connectivity_matrix(
+    project_id: str,
+    db: Session = Depends(get_db),
+) -> ConnectivityMatrix:
+    """Retrieve NxN communication matrix grid for a project."""
+    try:
+        status_resp = packet_tracer_bridge.get_connectivity_status(project_id=project_id, db=db)
+        return status_resp.matrix
+    except Exception as e:
+        logger.error(f"Error querying connectivity matrix for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to query connectivity matrix: {str(e)}",
+        )
+
+
+@router.post("/projects/{project_id}/connectivity/cancel", response_model=ConnectivityCancelResponse)
+def cancel_connectivity(project_id: str) -> ConnectivityCancelResponse:
+    """Request cancellation of an active network validation run."""
+    try:
+        return packet_tracer_bridge.cancel_connectivity(project_id=project_id)
+    except Exception as e:
+        logger.error(f"Error cancelling connectivity tests for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to cancel connectivity tests: {str(e)}",
+        )
+
+
+@router.post("/projects/{project_id}/connectivity/retry", response_model=ConnectivityStatusResponse)
+def retry_failed_connectivity(
+    project_id: str,
+    req: Optional[ConnectivityRunRequest] = None,
+    db: Session = Depends(get_db),
+) -> ConnectivityStatusResponse:
+    """Rerun only failed or timed-out network tests."""
+    run_req = req or ConnectivityRunRequest()
+    run_req.retry_failed_only = True
+    try:
+        return packet_tracer_bridge.run_connectivity(project_id=project_id, req=run_req, db=db)
+    except PTMPError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except Exception as e:
+        logger.error(f"Error retrying connectivity tests for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to retry connectivity tests: {str(e)}",
+        )
+
 
 
 

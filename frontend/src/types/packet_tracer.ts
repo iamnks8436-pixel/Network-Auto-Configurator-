@@ -322,6 +322,123 @@ export interface PTMPConfigCancelResponse {
   message: string;
 }
 
+// =============================================================================
+// TASK 11 — LIVE NETWORK CONNECTIVITY & VALIDATION TYPES
+// =============================================================================
+
+export interface ConnectivityHopInfo {
+  hop_number: number;
+  latency_ms?: number | null;
+  ip_address: string;
+  resolved_device?: string | null;
+}
+
+export type ConnectivityStatusType = 'pending' | 'running' | 'passed' | 'failed' | 'timeout' | 'unsupported';
+
+export interface ConnectivityTestItem {
+  test_id: string;
+  category: 'default_gateway' | 'local_subnet' | 'router_p2p' | 'inter_subnet' | 'server_reachability';
+  test_type: 'ping' | 'traceroute';
+  source_device_id: string;
+  source_device_name: string;
+  source_device_role: string;
+  source_ip: string;
+  target_device_id: string;
+  target_device_name: string;
+  target_device_role: string;
+  target_ip: string;
+  command: string;
+  expected_path: string[];
+  status: ConnectivityStatusType;
+  raw_output: string;
+  packets_sent: number;
+  packets_received: number;
+  packet_loss_percent: number;
+  min_rtt_ms?: number | null;
+  avg_rtt_ms?: number | null;
+  max_rtt_ms?: number | null;
+  hops: ConnectivityHopInfo[];
+  duration_seconds: number;
+  diagnostic?: string | null;
+  potential_causes: string[];
+  remediation_suggestions: string[];
+  executed_at?: string | null;
+}
+
+export interface ConnectivityMatrixCell {
+  source_device: string;
+  target_device: string;
+  status: 'pass' | 'fail' | 'timeout' | 'not_tested' | 'unsupported';
+  loss_percent?: number | null;
+  rtt_avg_ms?: number | null;
+}
+
+export interface ConnectivityMatrix {
+  device_names: string[];
+  cells: ConnectivityMatrixCell[];
+  pass_rate_percent: number;
+}
+
+export interface DeviceDiagnosticInfo {
+  device_name: string;
+  device_role: string;
+  ip_addresses: string[];
+  default_gateway?: string | null;
+  interfaces_up: string[];
+  interfaces_down: string[];
+  arp_entries: Array<Record<string, string>>;
+  static_routes: Array<Record<string, string>>;
+  vlans: Array<Record<string, any>>;
+  status: 'healthy' | 'warning' | 'error' | 'unverified';
+  issues_found: string[];
+}
+
+export interface ConnectivityPreviewResponse {
+  project_id: string;
+  project_name: string;
+  ipc_ready: boolean;
+  devices_ready: boolean;
+  links_ready: boolean;
+  total_tests: number;
+  categories: string[];
+  tests: ConnectivityTestItem[];
+  matrix: ConnectivityMatrix;
+  warnings: string[];
+}
+
+export interface ConnectivityRunRequest {
+  test_ids?: string[];
+  categories?: string[];
+  retry_failed_only?: boolean;
+  include_traceroute?: boolean;
+  timeout_per_test_sec?: number;
+}
+
+export interface ConnectivityStatusResponse {
+  project_id: string;
+  run_id: string;
+  status: 'idle' | 'running' | 'completed' | 'partial' | 'failed' | 'cancelled';
+  total_tests: number;
+  passed_count: number;
+  failed_count: number;
+  timeout_count: number;
+  unsupported_count: number;
+  pass_rate_percent: number;
+  tests: ConnectivityTestItem[];
+  matrix: ConnectivityMatrix;
+  device_diagnostics: DeviceDiagnosticInfo[];
+  started_at?: string | null;
+  completed_at?: string | null;
+  duration_seconds: number;
+  message: string;
+}
+
+export interface ConnectivityCancelResponse {
+  success: boolean;
+  message: string;
+}
+
+
 
 
 

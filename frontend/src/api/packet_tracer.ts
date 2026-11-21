@@ -26,6 +26,12 @@ import type {
   PTMPConfigApplyRequest,
   PTMPConfigStatusResponse,
   PTMPConfigCancelResponse,
+  ConnectivityPreviewResponse,
+  ConnectivityRunRequest,
+  ConnectivityStatusResponse,
+  ConnectivityCancelResponse,
+  ConnectivityMatrix,
+  ConnectivityTestItem,
 } from '../types/packet_tracer';
 
 const BASE_PREFIX = '/api/packet-tracer';
@@ -212,6 +218,84 @@ export const cancelConfiguration = async (
     }
   );
 };
+
+// =============================================================================
+// TASK 11 — LIVE NETWORK CONNECTIVITY & VALIDATION API
+// =============================================================================
+
+export const previewConnectivity = async (
+  projectId: string,
+  includeTraceroute: boolean = true
+): Promise<ConnectivityPreviewResponse> => {
+  return apiFetch<ConnectivityPreviewResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/connectivity/preview?include_traceroute=${includeTraceroute}`,
+    {
+      method: 'POST',
+    }
+  );
+};
+
+export const runConnectivity = async (
+  projectId: string,
+  req: ConnectivityRunRequest = {}
+): Promise<ConnectivityStatusResponse> => {
+  return apiFetch<ConnectivityStatusResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/connectivity/run`,
+    {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }
+  );
+};
+
+export const getConnectivityStatus = async (
+  projectId: string
+): Promise<ConnectivityStatusResponse> => {
+  return apiFetch<ConnectivityStatusResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/connectivity/status`
+  );
+};
+
+export const getConnectivityResults = async (
+  projectId: string
+): Promise<ConnectivityTestItem[]> => {
+  return apiFetch<ConnectivityTestItem[]>(
+    `${BASE_PREFIX}/projects/${projectId}/connectivity/results`
+  );
+};
+
+export const getConnectivityMatrix = async (
+  projectId: string
+): Promise<ConnectivityMatrix> => {
+  return apiFetch<ConnectivityMatrix>(
+    `${BASE_PREFIX}/projects/${projectId}/connectivity/matrix`
+  );
+};
+
+export const cancelConnectivity = async (
+  projectId: string
+): Promise<ConnectivityCancelResponse> => {
+  return apiFetch<ConnectivityCancelResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/connectivity/cancel`,
+    {
+      method: 'POST',
+    }
+  );
+};
+
+export const retryFailedConnectivity = async (
+  projectId: string,
+  req: ConnectivityRunRequest = {}
+): Promise<ConnectivityStatusResponse> => {
+  return apiFetch<ConnectivityStatusResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/connectivity/retry`,
+    {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }
+  );
+};
+
 
 
 
