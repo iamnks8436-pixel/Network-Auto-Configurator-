@@ -200,3 +200,151 @@ class PacketTracerWorkspaceClient:
         if success and ret_val:
             return str(ret_val).strip()
         return None
+
+    def create_link(
+        self,
+        src_dev: str,
+        src_port: str,
+        dst_dev: str,
+        dst_port: str,
+        connect_type: int = 8100,
+    ) -> bool:
+        """Create a physical cable/link between two device interfaces in Packet Tracer.
+
+        Uses verified Cisco PTMP call:
+            appWindow.getActiveWorkspace().getLogicalWorkspace().createLink(
+                QString dev1, String port1, QString dev2, String port2, int connectType
+            )
+
+        Args:
+            src_dev: Source device name (e.g. 'R1')
+            src_port: Source interface name (e.g. 'GigabitEthernet0/0')
+            dst_dev: Destination device name (e.g. 'SW2-Root')
+            dst_port: Destination interface name (e.g. 'GigabitEthernet0/1')
+            connect_type: ConnectType integer (e.g. 8100 for straight, 8101 for crossover)
+
+        Returns:
+            True if creation succeeded, False otherwise.
+        """
+        calls = [
+            ("appWindow", []),
+            ("getActiveWorkspace", []),
+            ("getLogicalWorkspace", []),
+            (
+                "createLink",
+                [
+                    (PARAM_TYPE_QSTRING, src_dev),
+                    (PARAM_TYPE_STRING, src_port),
+                    (PARAM_TYPE_QSTRING, dst_dev),
+                    (PARAM_TYPE_STRING, dst_port),
+                    (PARAM_TYPE_INT, int(connect_type)),
+                ],
+            ),
+        ]
+
+        logger.info(
+            f"Creating PT link: '{src_dev}':{src_port} <--> '{dst_dev}':{dst_port} "
+            f"(type={connect_type})"
+        )
+        success, ret_val, err = self._send_ipc_calls(calls, timeout=10.0)
+
+        if not success or str(ret_val).lower() != "true":
+            logger.warning(
+                f"Failed to create link '{src_dev}':{src_port} <--> '{dst_dev}':{dst_port}: "
+                f"ret={ret_val}, err={err}"
+            )
+            return False
+
+        logger.info(f"Successfully created link '{src_dev}':{src_port} <--> '{dst_dev}':{dst_port}'")
+        return True
+
+    def delete_link(self, dev_name: str, port_name: str) -> bool:
+        """Remove a link attached to a device port in Packet Tracer."""
+        calls = [
+            ("appWindow", []),
+            ("getActiveWorkspace", []),
+            ("getLogicalWorkspace", []),
+            (
+                "deleteLink",
+                [
+                    (PARAM_TYPE_QSTRING, dev_name),
+                    (PARAM_TYPE_STRING, port_name),
+                ],
+            ),
+        ]
+        success, ret_val, err = self._send_ipc_calls(calls, timeout=5.0)
+        return success and str(ret_val).lower() == "true"
+
+    def get_link_count(self) -> int:
+        """Query total count of active links on the Packet Tracer canvas."""
+        calls = [
+            ("network", []),
+            ("getLinkCount", []),
+        ]
+        success, ret_val, _ = self._send_ipc_calls(calls, timeout=5.0)
+        if success and ret_val is not None:
+            try:
+                return int(ret_val)
+            except ValueError:
+                pass
+        return 0
+
+    def get_device_ports(self, dev_name: str) -> List[str]:
+        """Query all available port names on an instantiated Packet Tracer device."""
+        calls_count = [
+            ("network", []),
+            ("getDevice", [(PARAM_TYPE_QSTRING, dev_name)]),
+            ("getPortCount", []),
+        ]
+        success, count_val, _ = self._send_ipc_calls(calls_count, timeout=5.0)
+        if not success or not count_val:
+            return []
+
+        try:
+            port_count = int(count_val)
+        except ValueError:
+            return []
+
+        port_names: List[str] = []
+        for i in range(port_count):
+            calls_p = [
+                ("network", []),
+                ("getDevice", [(PARAM_TYPE_QSTRING, dev_name)]),
+                ("getPortAt", [(PARAM_TYPE_INT, i)]),
+                ("getName", []),
+            ]
+            s, name_val, _ = self._send_ipc_calls(calls_p, timeout=5.0)
+            if s and name_val:
+                port_names.append(str(name_val).strip())
+
+        return port_names
+
+    def is_port_connected(self, dev_name: str, port_name: str) -> bool:
+        """Verify whether a port on a device has an active cable link attached."""
+        calls = [
+            ("network", []),
+            ("getDevice", [(PARAM_TYPE_QSTRING, dev_name)]),
+            ("getPort", [(PARAM_TYPE_STRING, port_name)]),
+            ("getLink", []),
+            ("getConnectionType", []),
+        ]
+        success, ret_val, _ = self._send_ipc_calls(calls, timeout=5.0)
+        return success and ret_val is not None
+
+    def get_port_connect_type(self, dev_name: str, port_name: str) -> Optional[int]:
+        """Query the ConnectType integer of the cable attached to a port."""
+        calls = [
+            ("network", []),
+            ("getDevice", [(PARAM_TYPE_QSTRING, dev_name)]),
+            ("getPort", [(PARAM_TYPE_STRING, port_name)]),
+            ("getLink", []),
+            ("getConnectionType", []),
+        ]
+        success, ret_val, _ = self._send_ipc_calls(calls, timeout=5.0)
+        if success and ret_val is not None:
+            try:
+                return int(ret_val)
+            except ValueError:
+                pass
+        return None
+

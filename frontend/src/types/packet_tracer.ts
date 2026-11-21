@@ -190,4 +190,58 @@ export interface PTMPDeviceBuildCancelResponse {
   message: string;
 }
 
+export type PTMPLinkItemStatus = 'pending' | 'creating' | 'success' | 'failed' | 'skipped';
+
+export interface PTMPLinkBuildItem {
+  untm_connection_id: string;
+  source_untm_device_id: string;
+  source_dev_name: string;
+  source_port: string;
+  dest_untm_device_id: string;
+  dest_dev_name: string;
+  dest_port: string;
+  cable_type: string;
+  connect_type_id: number;
+  status: PTMPLinkItemStatus;
+  error_message?: string | null;
+  warnings: string[];
+  created_at?: string | null;
+}
+
+export interface PTMPLinkBuildPreviewResponse {
+  project_id: string;
+  project_name: string;
+  total_links: number;
+  ipc_ready: boolean;
+  devices_ready: boolean;
+  links: PTMPLinkBuildItem[];
+  warnings: string[];
+}
+
+export interface PTMPLinkBuildRequest {
+  retry_failed_only?: boolean;
+  link_ids?: string[];
+  auto_cable_type?: boolean;
+}
+
+export interface PTMPLinkBuildStatusResponse {
+  project_id: string;
+  build_id: string;
+  status: PTMPBuildState;
+  total_links: number;
+  created_count: number;
+  failed_count: number;
+  skipped_count: number;
+  links: PTMPLinkBuildItem[];
+  started_at?: string | null;
+  completed_at?: string | null;
+  message: string;
+}
+
+export interface PTMPLinkBuildCancelResponse {
+  success: boolean;
+  message: string;
+}
+
+
 

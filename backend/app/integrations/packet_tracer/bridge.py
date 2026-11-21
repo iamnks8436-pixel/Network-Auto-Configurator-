@@ -9,8 +9,11 @@ from app.integrations.packet_tracer.process_manager import PacketTracerProcessMa
 from app.integrations.packet_tracer.device_catalog import PacketTracerDeviceCatalog
 from app.integrations.packet_tracer.registration import PacketTracerRegistrationManager
 from app.integrations.packet_tracer.ptmp.client import PTMPClient
+from app.integrations.packet_tracer.workspace import PacketTracerWorkspaceClient
 from app.integrations.packet_tracer.device_builder import PacketTracerDeviceBuilder
 from app.integrations.packet_tracer.build_tracker import build_tracker
+from app.integrations.packet_tracer.link_builder import PacketTracerLinkBuilder
+from app.integrations.packet_tracer.connection_tracker import connection_tracker
 from app.schemas.packet_tracer import (
     PacketTracerStatusResponse,
     PacketTracerLaunchRequest,
@@ -27,6 +30,10 @@ from app.schemas.packet_tracer import (
     PTMPDeviceBuildRequest,
     PTMPDeviceBuildStatusResponse,
     PTMPDeviceBuildCancelResponse,
+    PTMPLinkBuildPreviewResponse,
+    PTMPLinkBuildRequest,
+    PTMPLinkBuildStatusResponse,
+    PTMPLinkBuildCancelResponse,
 )
 
 
@@ -45,7 +52,9 @@ class PacketTracerBridge:
         self.catalog = PacketTracerDeviceCatalog()
         self.registration_manager = PacketTracerRegistrationManager(detector=self.detector)
         self.ipc_client = PTMPClient(host="127.0.0.1", port=self.default_ipc_port)
+        self.workspace = PacketTracerWorkspaceClient(self.ipc_client)
         self.device_builder = PacketTracerDeviceBuilder(ipc_client=self.ipc_client, tracker=build_tracker)
+        self.link_builder = PacketTracerLinkBuilder(ipc_client=self.ipc_client, tracker=connection_tracker)
 
     def get_status(self) -> PacketTracerStatusResponse:
         """Query aggregate health, installation validity, and running processes."""
@@ -180,6 +189,27 @@ class PacketTracerBridge:
     def cancel_device_build(self, project_id: str) -> PTMPDeviceBuildCancelResponse:
         """Request cancellation of an active device build."""
         return self.device_builder.cancel_build(project_id=project_id)
+
+    def preview_link_build(self, project_id: str, db: Session) -> PTMPLinkBuildPreviewResponse:
+        """Preview Packet Tracer cable and link creation plan for a project."""
+        return self.link_builder.preview_build(project_id=project_id, db=db)
+
+    def execute_link_build(
+        self,
+        project_id: str,
+        req: PTMPLinkBuildRequest,
+        db: Session,
+    ) -> PTMPLinkBuildStatusResponse:
+        """Execute cable and link creation for a project in Packet Tracer."""
+        return self.link_builder.execute_build(project_id=project_id, req=req, db=db)
+
+    def get_link_build_status(self, project_id: str, db: Session) -> PTMPLinkBuildStatusResponse:
+        """Retrieve link build status and mappings for a project."""
+        return self.link_builder.tracker.get_status(project_id=project_id, db=db)
+
+    def cancel_link_build(self, project_id: str) -> PTMPLinkBuildCancelResponse:
+        """Request cancellation of an active link build."""
+        return self.link_builder.cancel_build(project_id=project_id)
 
 
 # Global bridge singleton for reuse across endpoints

@@ -21,6 +21,10 @@ from app.schemas.packet_tracer import (
     PTMPDeviceBuildRequest,
     PTMPDeviceBuildStatusResponse,
     PTMPDeviceBuildCancelResponse,
+    PTMPLinkBuildPreviewResponse,
+    PTMPLinkBuildRequest,
+    PTMPLinkBuildStatusResponse,
+    PTMPLinkBuildCancelResponse,
 )
 
 router = APIRouter(prefix="/packet-tracer", tags=["Packet Tracer Integration"])
@@ -240,5 +244,89 @@ def cancel_device_build(project_id: str) -> PTMPDeviceBuildCancelResponse:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to cancel device build: {str(e)}",
         )
+
+
+@router.get("/projects/{project_id}/build/links/preview", response_model=PTMPLinkBuildPreviewResponse)
+def preview_link_build(
+    project_id: str,
+    db: Session = Depends(get_db),
+) -> PTMPLinkBuildPreviewResponse:
+    """Preview Packet Tracer cable and link creation plan for a project."""
+    try:
+        return packet_tracer_bridge.preview_link_build(project_id=project_id, db=db)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND if "not found" in str(e).lower() else status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        )
+    except Exception as e:
+        logger.error(f"Error previewing link build for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to generate link build preview: {str(e)}",
+        )
+
+
+@router.post("/projects/{project_id}/build/links", response_model=PTMPLinkBuildStatusResponse)
+def execute_link_build(
+    project_id: str,
+    request: PTMPLinkBuildRequest = PTMPLinkBuildRequest(),
+    db: Session = Depends(get_db),
+) -> PTMPLinkBuildStatusResponse:
+    """Execute cable and link creation for a project in Packet Tracer."""
+    try:
+        return packet_tracer_bridge.execute_link_build(project_id=project_id, req=request, db=db)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND if "not found" in str(e).lower() else status.HTTP_400_BAD_REQUEST,
+            detail=str(e),
+        )
+    except PTMPError as e:
+        logger.warning(f"PTMP IPC error during link build: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(e),
+        )
+    except Exception as e:
+        logger.error(f"Error executing link build for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to execute link build: {str(e)}",
+        )
+
+
+@router.get("/projects/{project_id}/build/links/status", response_model=PTMPLinkBuildStatusResponse)
+def get_link_build_status(
+    project_id: str,
+    db: Session = Depends(get_db),
+) -> PTMPLinkBuildStatusResponse:
+    """Retrieve link build status and mappings for a project."""
+    try:
+        return packet_tracer_bridge.get_link_build_status(project_id=project_id, db=db)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e),
+        )
+    except Exception as e:
+        logger.error(f"Error retrieving link build status for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to query link build status: {str(e)}",
+        )
+
+
+@router.post("/projects/{project_id}/build/links/cancel", response_model=PTMPLinkBuildCancelResponse)
+def cancel_link_build(project_id: str) -> PTMPLinkBuildCancelResponse:
+    """Request cancellation of an active link build."""
+    try:
+        return packet_tracer_bridge.cancel_link_build(project_id=project_id)
+    except Exception as e:
+        logger.error(f"Error cancelling link build for project {project_id}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to cancel link build: {str(e)}",
+        )
+
 
 

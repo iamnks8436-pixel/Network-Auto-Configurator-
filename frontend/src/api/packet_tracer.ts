@@ -18,6 +18,10 @@ import type {
   PTMPDeviceBuildRequest,
   PTMPDeviceBuildStatusResponse,
   PTMPDeviceBuildCancelResponse,
+  PTMPLinkBuildPreviewResponse,
+  PTMPLinkBuildRequest,
+  PTMPLinkBuildStatusResponse,
+  PTMPLinkBuildCancelResponse,
 } from '../types/packet_tracer';
 
 const BASE_PREFIX = '/api/packet-tracer';
@@ -119,4 +123,45 @@ export const cancelDeviceBuild = async (
     }
   );
 };
+
+export const previewLinkBuild = async (
+  projectId: string
+): Promise<PTMPLinkBuildPreviewResponse> => {
+  return apiFetch<PTMPLinkBuildPreviewResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/build/links/preview`
+  );
+};
+
+export const executeLinkBuild = async (
+  projectId: string,
+  req: PTMPLinkBuildRequest = {}
+): Promise<PTMPLinkBuildStatusResponse> => {
+  return apiFetch<PTMPLinkBuildStatusResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/build/links`,
+    {
+      method: 'POST',
+      body: JSON.stringify(req),
+    }
+  );
+};
+
+export const getLinkBuildStatus = async (
+  projectId: string
+): Promise<PTMPLinkBuildStatusResponse> => {
+  return apiFetch<PTMPLinkBuildStatusResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/build/links/status`
+  );
+};
+
+export const cancelLinkBuild = async (
+  projectId: string
+): Promise<PTMPLinkBuildCancelResponse> => {
+  return apiFetch<PTMPLinkBuildCancelResponse>(
+    `${BASE_PREFIX}/projects/${projectId}/build/links/cancel`,
+    {
+      method: 'POST',
+    }
+  );
+};
+
 

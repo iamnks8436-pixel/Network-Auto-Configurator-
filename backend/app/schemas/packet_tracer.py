@@ -205,3 +205,60 @@ class PTMPDeviceBuildCancelResponse(BaseModel):
     success: bool
     message: str
 
+
+class PTMPLinkBuildItem(BaseModel):
+    """Individual connection item mapped for creation in Cisco Packet Tracer."""
+    untm_connection_id: str
+    source_untm_device_id: str
+    source_dev_name: str
+    source_port: str
+    dest_untm_device_id: str
+    dest_dev_name: str
+    dest_port: str
+    cable_type: str = Field(default="straight", description="Logical cable type name (e.g. straight, crossover, fiber, serial)")
+    connect_type_id: int = Field(default=8100, description="Packet Tracer ConnectType integer constant (e.g. 8100 for ETHERNET_STRAIGHT)")
+    status: str = Field("pending", description="Link creation state: 'pending', 'creating', 'success', 'failed', 'skipped'")
+    error_message: Optional[str] = Field(None, description="Failure reason if creation failed")
+    warnings: List[str] = Field(default_factory=list, description="Any interface or cable mapping caveats")
+    created_at: Optional[datetime] = Field(None, description="Timestamp of successful creation")
+
+
+class PTMPLinkBuildPreviewResponse(BaseModel):
+    """Preview of connection and cable creation plan before executing in Packet Tracer."""
+    project_id: str
+    project_name: str
+    total_links: int
+    ipc_ready: bool
+    devices_ready: bool = Field(..., description="Whether required devices currently exist in Packet Tracer")
+    links: List[PTMPLinkBuildItem]
+    warnings: List[str] = Field(default_factory=list)
+
+
+class PTMPLinkBuildRequest(BaseModel):
+    """Options for executing automatic cable and link creation in Packet Tracer."""
+    retry_failed_only: bool = Field(False, description="Only build links that previously failed or were skipped")
+    link_ids: Optional[List[str]] = Field(None, description="Subset of UNTM connection IDs to build; builds all if omitted")
+    auto_cable_type: bool = Field(True, description="Automatically select optimal cable type (Straight, Crossover, Fiber, Serial)")
+
+
+class PTMPLinkBuildStatusResponse(BaseModel):
+    """Aggregated progress and result of a Packet Tracer cable/link build task."""
+    project_id: str
+    build_id: str
+    status: str = Field(..., description="Link build lifecycle state: 'idle', 'building', 'completed', 'partial', 'failed', 'cancelled'")
+    total_links: int
+    created_count: int
+    failed_count: int
+    skipped_count: int
+    links: List[PTMPLinkBuildItem]
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    message: str
+
+
+class PTMPLinkBuildCancelResponse(BaseModel):
+    """Response returned upon requesting cancellation of an active link build."""
+    success: bool
+    message: str
+
+
