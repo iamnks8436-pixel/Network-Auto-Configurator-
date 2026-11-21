@@ -1,1 +1,2 @@
 """External platform integration adapters."""
+

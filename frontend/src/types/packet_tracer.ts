@@ -75,3 +75,43 @@ export interface PacketTracerCatalogResponse {
   }>;
   total_models: number;
 }
+
+export type PTMPSessionState =
+  | 'DISCONNECTED'
+  | 'CONNECTING'
+  | 'NEGOTIATING'
+  | 'NEGOTIATION_SUCCESSFUL'
+  | 'AUTHENTICATING'
+  | 'AUTHENTICATION_SUCCESSFUL'
+  | 'IPC_READY'
+  | 'ERROR';
+
+export interface PTMPIpcConnectRequest {
+  host?: string;
+  port?: number;
+  app_id?: string;
+  secret?: string;
+  timeout?: number;
+}
+
+export interface PTMPIpcStatusResponse {
+  connected: boolean;
+  state: PTMPSessionState;
+  server_uid: string | null;
+  pt_version: string | null;
+  negotiated_version: number | null;
+  client_uid: string;
+  app_id: string;
+  connected_at: string | null;
+  last_activity: string | null;
+  error_message: string | null;
+  auth_blocker_reason: string | null;
+  host: string;
+  port: number;
+}
+
+export interface PTMPIpcDisconnectResponse {
+  success: boolean;
+  message: string;
+}
+

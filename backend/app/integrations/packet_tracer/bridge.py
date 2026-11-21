@@ -6,6 +6,7 @@ from app.core.logging import logger
 from app.integrations.packet_tracer.detector import PacketTracerDetector
 from app.integrations.packet_tracer.process_manager import PacketTracerProcessManager
 from app.integrations.packet_tracer.device_catalog import PacketTracerDeviceCatalog
+from app.integrations.packet_tracer.ptmp.client import PTMPClient
 from app.schemas.packet_tracer import (
     PacketTracerStatusResponse,
     PacketTracerLaunchRequest,
@@ -13,6 +14,9 @@ from app.schemas.packet_tracer import (
     PacketTracerTerminateRequest,
     PacketTracerTerminateResponse,
     PacketTracerCatalogResponse,
+    PTMPIpcConnectRequest,
+    PTMPIpcStatusResponse,
+    PTMPIpcDisconnectResponse,
 )
 
 
@@ -29,6 +33,7 @@ class PacketTracerBridge:
         self.detector = PacketTracerDetector(preferred_path=self.executable_path)
         self.process_manager = PacketTracerProcessManager()
         self.catalog = PacketTracerDeviceCatalog()
+        self.ipc_client = PTMPClient(host="127.0.0.1", port=self.default_ipc_port)
 
     def get_status(self) -> PacketTracerStatusResponse:
         """Query aggregate health, installation validity, and running processes."""
@@ -104,6 +109,30 @@ class PacketTracerBridge:
         """Return supported Packet Tracer devices and links."""
         return self.catalog.get_catalog_response()
 
+    def get_ipc_status(self) -> PTMPIpcStatusResponse:
+        """Return real-time state of the PTMP IPC session."""
+        info = self.ipc_client.get_session_info()
+        return PTMPIpcStatusResponse(**info)
+
+    def connect_ipc(self, req: PTMPIpcConnectRequest) -> PTMPIpcStatusResponse:
+        """Attempt to initiate PTMP handshake with Packet Tracer."""
+        self.ipc_client.connect(
+            host=req.host,
+            port=req.port,
+            app_id=req.app_id,
+            shared_secret=req.secret,
+        )
+        return self.get_ipc_status()
+
+    def disconnect_ipc(self) -> PTMPIpcDisconnectResponse:
+        """Safely terminate the PTMP IPC session."""
+        self.ipc_client.disconnect(reason="Client disconnected via API")
+        return PTMPIpcDisconnectResponse(
+            success=True,
+            message="PTMP IPC session successfully disconnected",
+        )
+
 
 # Global bridge singleton for reuse across endpoints
 packet_tracer_bridge = PacketTracerBridge()
+

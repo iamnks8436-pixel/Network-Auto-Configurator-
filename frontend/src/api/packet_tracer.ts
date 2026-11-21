@@ -9,6 +9,9 @@ import type {
   PacketTracerTerminateRequest,
   PacketTracerTerminateResponse,
   PacketTracerCatalogResponse,
+  PTMPIpcConnectRequest,
+  PTMPIpcStatusResponse,
+  PTMPIpcDisconnectResponse,
 } from '../types/packet_tracer';
 
 const BASE_PREFIX = '/api/packet-tracer';
@@ -37,4 +40,23 @@ export const terminatePacketTracer = async (
 
 export const getPacketTracerCatalog = async (): Promise<PacketTracerCatalogResponse> => {
   return apiFetch<PacketTracerCatalogResponse>(`${BASE_PREFIX}/catalog`);
+};
+
+export const getIpcStatus = async (): Promise<PTMPIpcStatusResponse> => {
+  return apiFetch<PTMPIpcStatusResponse>(`${BASE_PREFIX}/ipc/status`);
+};
+
+export const connectIpc = async (
+  req: PTMPIpcConnectRequest = {}
+): Promise<PTMPIpcStatusResponse> => {
+  return apiFetch<PTMPIpcStatusResponse>(`${BASE_PREFIX}/ipc/connect`, {
+    method: 'POST',
+    body: JSON.stringify(req),
+  });
+};
+
+export const disconnectIpc = async (): Promise<PTMPIpcDisconnectResponse> => {
+  return apiFetch<PTMPIpcDisconnectResponse>(`${BASE_PREFIX}/ipc/disconnect`, {
+    method: 'POST',
+  });
 };

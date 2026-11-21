@@ -181,3 +181,4 @@ class PacketTracerDetector:
         except Exception as ex:
             logger.debug(f"ctypes version extraction failed: {ex}")
             return None
+

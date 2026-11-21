@@ -1,7 +1,20 @@
 """Pydantic schemas for Cisco Packet Tracer integration bridge."""
 from datetime import datetime, timezone
+from enum import Enum
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
+
+
+class PTMPSessionStateEnum(str, Enum):
+    """PTMP session lifecycle states."""
+    DISCONNECTED = "DISCONNECTED"
+    CONNECTING = "CONNECTING"
+    NEGOTIATING = "NEGOTIATING"
+    NEGOTIATION_SUCCESSFUL = "NEGOTIATION_SUCCESSFUL"
+    AUTHENTICATING = "AUTHENTICATING"
+    AUTHENTICATION_SUCCESSFUL = "AUTHENTICATION_SUCCESSFUL"
+    IPC_READY = "IPC_READY"
+    ERROR = "ERROR"
 
 
 class PacketTracerInstallationStatus(BaseModel):
@@ -80,3 +93,36 @@ class PacketTracerCatalogResponse(BaseModel):
     supported_devices: List[DeviceModelMapping]
     supported_cable_types: List[Dict[str, Any]]
     total_models: int
+
+
+class PTMPIpcConnectRequest(BaseModel):
+    """Request payload to initiate a PTMP IPC handshake with Packet Tracer."""
+    host: str = Field("127.0.0.1", description="Hostname or IP of Packet Tracer IPC server")
+    port: int = Field(39000, description="TCP port configured for IPC")
+    app_id: str = Field("net.netacad.cisco.ipctest", description="Application ID for IPC identification")
+    secret: str = Field("cisco", description="Shared secret for MD5 challenge-response")
+    timeout: float = Field(5.0, ge=1.0, le=30.0, description="Handshake timeout in seconds")
+
+
+class PTMPIpcStatusResponse(BaseModel):
+    """Current status of the PTMP IPC session."""
+    connected: bool = Field(..., description="Whether TCP socket is connected")
+    state: PTMPSessionStateEnum = Field(..., description="Current PTMP session lifecycle state")
+    server_uid: Optional[str] = Field(None, description="Unique identifier of the PT server instance")
+    pt_version: Optional[str] = Field(None, description="Packet Tracer version detected from PTMP handshake")
+    negotiated_version: Optional[int] = Field(None, description="Negotiated PTMP protocol version")
+    client_uid: str = Field(..., description="Unique client identifier used in negotiation")
+    app_id: str = Field(..., description="Application ID used for authentication")
+    connected_at: Optional[datetime] = Field(None, description="Timestamp when connection was established")
+    last_activity: Optional[datetime] = Field(None, description="Timestamp of most recent frame transmission or reception")
+    error_message: Optional[str] = Field(None, description="Details of any connection or handshake failure")
+    auth_blocker_reason: Optional[str] = Field(None, description="Documented explanation if authentication was blocked")
+    host: str = Field("127.0.0.1", description="Target host")
+    port: int = Field(39000, description="Target port")
+
+
+class PTMPIpcDisconnectResponse(BaseModel):
+    """Response returned upon terminating the PTMP IPC session."""
+    success: bool = Field(..., description="Whether disconnect succeeded")
+    message: str = Field(..., description="Outcome message")
+

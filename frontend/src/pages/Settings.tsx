@@ -12,14 +12,23 @@ import {
   ChevronUp,
   AlertCircle,
   CheckCircle2,
+  Radio,
+  ShieldAlert,
 } from 'lucide-react';
 import type { HealthStatus } from '../types/project';
-import type { PacketTracerStatusResponse, PacketTracerCatalogResponse } from '../types/packet_tracer';
+import type {
+  PacketTracerStatusResponse,
+  PacketTracerCatalogResponse,
+  PTMPIpcStatusResponse,
+} from '../types/packet_tracer';
 import {
   getPacketTracerStatus,
   launchPacketTracer,
   terminatePacketTracer,
   getPacketTracerCatalog,
+  getIpcStatus,
+  connectIpc,
+  disconnectIpc,
 } from '../api/packet_tracer';
 
 interface SettingsProps {
@@ -33,6 +42,9 @@ export const Settings: React.FC<SettingsProps> = ({ health, onRefreshHealth }) =
   const [loadingPt, setLoadingPt] = useState<boolean>(false);
   const [actionMessage, setActionMessage] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
   const [showCatalog, setShowCatalog] = useState<boolean>(false);
+  const [ipcStatus, setIpcStatus] = useState<PTMPIpcStatusResponse | null>(null);
+  const [loadingIpc, setLoadingIpc] = useState<boolean>(false);
+  const [ipcMessage, setIpcMessage] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
 
   const fetchPtStatus = async () => {
     setLoadingPt(true);
@@ -55,10 +67,69 @@ export const Settings: React.FC<SettingsProps> = ({ health, onRefreshHealth }) =
     }
   };
 
+  const fetchIpcStatus = async () => {
+    setLoadingIpc(true);
+    try {
+      const data = await getIpcStatus();
+      setIpcStatus(data);
+    } catch (err: unknown) {
+      console.error('Failed to query PTMP IPC status:', err);
+    } finally {
+      setLoadingIpc(false);
+    }
+  };
+
   useEffect(() => {
     fetchPtStatus();
     fetchCatalog();
+    fetchIpcStatus();
   }, []);
+
+  const handleConnectIpc = async () => {
+    setLoadingIpc(true);
+    setIpcMessage(null);
+    try {
+      const res = await connectIpc({
+        host: '127.0.0.1',
+        port: ptStatus?.process.ipc_port || 39000,
+        app_id: 'net.netacad.cisco.ipctest',
+        secret: 'cisco',
+        timeout: 5.0,
+      });
+      setIpcStatus(res);
+      if (res.state === 'IPC_READY') {
+        setIpcMessage({ text: 'PTMP Handshake Successful! Session is IPC Ready.', type: 'success' });
+      } else if (res.auth_blocker_reason) {
+        setIpcMessage({
+          text: `Negotiation Succeeded, but Authentication was Rejected: ${res.auth_blocker_reason}`,
+          type: 'info',
+        });
+      } else if (res.error_message) {
+        setIpcMessage({ text: `IPC Handshake Failed: ${res.error_message}`, type: 'error' });
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Connect failed';
+      setIpcMessage({ text: `IPC Connect Error: ${msg}`, type: 'error' });
+    } finally {
+      setLoadingIpc(false);
+    }
+  };
+
+  const handleDisconnectIpc = async () => {
+    setLoadingIpc(true);
+    setIpcMessage(null);
+    try {
+      await disconnectIpc();
+      const updated = await getIpcStatus();
+      setIpcStatus(updated);
+      setIpcMessage({ text: 'PTMP IPC session safely disconnected.', type: 'info' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Disconnect failed';
+      setIpcMessage({ text: `IPC Disconnect Error: ${msg}`, type: 'error' });
+    } finally {
+      setLoadingIpc(false);
+    }
+  };
 
   const handleLaunch = async () => {
     setLoadingPt(true);
@@ -299,6 +370,156 @@ export const Settings: React.FC<SettingsProps> = ({ health, onRefreshHealth }) =
             </div>
           </div>
         )}
+      </div>
+
+      {/* Cisco Packet Tracer PTMP IPC Communication Card (Task 07) */}
+      <div className="bg-[#101015] border border-[#202028] rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#1b1b24]">
+          <div className="flex items-center gap-2">
+            <Radio className="w-4 h-4 text-cyan-400" />
+            <div>
+              <h3 className="text-xs font-mono font-semibold text-zinc-200 uppercase tracking-wider">
+                PTMP IPC Communication Engine
+              </h3>
+              <p className="text-[11px] text-zinc-500 font-mono">
+                Official Cisco PTMP text-mode LTV framing &amp; MD5 challenge-response over TCP
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase border ${
+                ipcStatus?.state === 'IPC_READY'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                  : ipcStatus?.state === 'NEGOTIATION_SUCCESSFUL'
+                  ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-400'
+                  : ipcStatus?.state === 'CONNECTING' || ipcStatus?.state === 'NEGOTIATING' || ipcStatus?.state === 'AUTHENTICATING'
+                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-400 animate-pulse'
+                  : ipcStatus?.state === 'ERROR'
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                  : 'bg-zinc-800/40 border-zinc-700/30 text-zinc-400'
+              }`}
+            >
+              {ipcStatus?.state || 'DISCONNECTED'}
+            </span>
+            <button
+              onClick={fetchIpcStatus}
+              disabled={loadingIpc}
+              className="p-1.5 rounded-lg bg-[#14141c] border border-[#242432] text-zinc-400 hover:text-zinc-200 transition-colors"
+              title="Refresh IPC Status"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingIpc ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* IPC Message Banner */}
+        {ipcMessage && (
+          <div
+            className={`p-3 rounded-lg text-xs font-mono flex items-start gap-2 ${
+              ipcMessage.type === 'success'
+                ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-400'
+                : ipcMessage.type === 'error'
+                ? 'bg-rose-500/10 border border-rose-500/20 text-rose-400'
+                : 'bg-cyan-500/10 border border-cyan-500/20 text-cyan-400'
+            }`}
+          >
+            {ipcMessage.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            )}
+            <span className="leading-relaxed">{ipcMessage.text}</span>
+          </div>
+        )}
+
+        {/* Session Details Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs font-mono">
+          <div className="p-3 bg-[#0c0c10] border border-[#1b1b24] rounded-lg">
+            <span className="text-zinc-500 block text-[10px] uppercase">Socket Status</span>
+            <div className="flex items-center gap-2 mt-1">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  ipcStatus?.connected ? 'bg-emerald-400' : 'bg-zinc-600'
+                }`}
+              />
+              <span className="text-zinc-200 font-semibold">
+                {ipcStatus?.connected ? 'TCP Connected' : 'Disconnected'}
+              </span>
+            </div>
+            <span className="text-[10px] text-zinc-500 mt-1 block">
+              Target: {ipcStatus?.host || '127.0.0.1'}:{ipcStatus?.port || 39000}
+            </span>
+          </div>
+
+          <div className="p-3 bg-[#0c0c10] border border-[#1b1b24] rounded-lg">
+            <span className="text-zinc-500 block text-[10px] uppercase">Detected PT Version</span>
+            <span className="text-cyan-400 font-semibold mt-1 block truncate">
+              {ipcStatus?.pt_version || 'Not Connected'}
+            </span>
+            <span className="text-[10px] text-zinc-500 mt-1 block">
+              Negotiated: {ipcStatus?.negotiated_version ? `PTMP v${ipcStatus.negotiated_version}` : 'None'}
+            </span>
+          </div>
+
+          <div className="p-3 bg-[#0c0c10] border border-[#1b1b24] rounded-lg">
+            <span className="text-zinc-500 block text-[10px] uppercase">Server Instance UID</span>
+            <span className="text-zinc-300 font-semibold mt-1 block truncate" title={ipcStatus?.server_uid || 'None'}>
+              {ipcStatus?.server_uid || 'None'}
+            </span>
+            <span className="text-[10px] text-zinc-500 mt-1 block">
+              Protocol: Text-Mode (1)
+            </span>
+          </div>
+
+          <div className="p-3 bg-[#0c0c10] border border-[#1b1b24] rounded-lg">
+            <span className="text-zinc-500 block text-[10px] uppercase">Client Application</span>
+            <span className="text-zinc-300 font-semibold mt-1 block truncate" title={ipcStatus?.app_id || 'net.netacad.cisco.ipctest'}>
+              {ipcStatus?.app_id || 'net.netacad.cisco.ipctest'}
+            </span>
+            <span className="text-[10px] text-zinc-500 mt-1 block">
+              Auth Method: MD5 (4)
+            </span>
+          </div>
+        </div>
+
+        {/* Authentication Blocker / Error Details */}
+        {ipcStatus?.auth_blocker_reason && (
+          <div className="p-3.5 bg-amber-500/10 border border-amber-500/25 rounded-lg text-xs font-mono text-amber-300/90 space-y-1.5">
+            <div className="flex items-center gap-2 font-semibold text-amber-400">
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+              <span>Cisco Packet Tracer 9.0 Authentication Requirement</span>
+            </div>
+            <p className="text-[11px] leading-relaxed text-zinc-300">
+              {ipcStatus.auth_blocker_reason}
+            </p>
+            <p className="text-[10px] text-zinc-400">
+              Note: The PTMP protocol framing, TCP connection, and connection negotiation handshake succeeded with Packet Tracer. Application authorization requires registering an ExApp metadata package (.pta) in Packet Tracer's Configure Apps directory and NetAcad session login.
+            </p>
+          </div>
+        )}
+
+        {/* Controls */}
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <button
+            onClick={handleConnectIpc}
+            disabled={loadingIpc || !ptStatus?.process.is_running}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-40 text-xs font-mono font-medium transition-colors"
+          >
+            <Radio className="w-3.5 h-3.5" />
+            <span>Connect IPC Handshake</span>
+          </button>
+
+          <button
+            onClick={handleDisconnectIpc}
+            disabled={loadingIpc || !ipcStatus?.connected}
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-zinc-800/40 border border-zinc-700/30 text-zinc-300 hover:bg-zinc-800/60 disabled:opacity-40 text-xs font-mono font-medium transition-colors"
+          >
+            <Square className="w-3.5 h-3.5" />
+            <span>Disconnect IPC</span>
+          </button>
+        </div>
       </div>
 
       {/* Backend & Database Diagnostics */}

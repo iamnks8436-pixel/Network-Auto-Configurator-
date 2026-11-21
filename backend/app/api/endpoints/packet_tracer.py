@@ -9,6 +9,9 @@ from app.schemas.packet_tracer import (
     PacketTracerTerminateRequest,
     PacketTracerTerminateResponse,
     PacketTracerCatalogResponse,
+    PTMPIpcConnectRequest,
+    PTMPIpcStatusResponse,
+    PTMPIpcDisconnectResponse,
 )
 
 router = APIRouter(prefix="/packet-tracer", tags=["Packet Tracer Integration"])
@@ -72,3 +75,43 @@ def get_packet_tracer_device_catalog() -> PacketTracerCatalogResponse:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to retrieve device catalog: {str(e)}",
         )
+
+
+@router.get("/ipc/status", response_model=PTMPIpcStatusResponse)
+def get_ptmp_ipc_status() -> PTMPIpcStatusResponse:
+    """Retrieve current state and diagnostic information for the PTMP IPC session."""
+    try:
+        return packet_tracer_bridge.get_ipc_status()
+    except Exception as e:
+        logger.error(f"Error retrieving PTMP IPC status: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to query PTMP IPC status: {str(e)}",
+        )
+
+
+@router.post("/ipc/connect", response_model=PTMPIpcStatusResponse)
+def connect_ptmp_ipc(request: PTMPIpcConnectRequest) -> PTMPIpcStatusResponse:
+    """Initiate genuine PTMP handshake (negotiation, authentication challenge-response) with Packet Tracer."""
+    try:
+        return packet_tracer_bridge.connect_ipc(request)
+    except Exception as e:
+        logger.error(f"Error initiating PTMP IPC handshake: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to execute PTMP IPC handshake: {str(e)}",
+        )
+
+
+@router.post("/ipc/disconnect", response_model=PTMPIpcDisconnectResponse)
+def disconnect_ptmp_ipc() -> PTMPIpcDisconnectResponse:
+    """Safely terminate the active PTMP IPC session."""
+    try:
+        return packet_tracer_bridge.disconnect_ipc()
+    except Exception as e:
+        logger.error(f"Error disconnecting PTMP IPC: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to disconnect PTMP IPC: {str(e)}",
+        )
+

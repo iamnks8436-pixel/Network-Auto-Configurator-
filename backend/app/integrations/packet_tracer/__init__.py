@@ -3,6 +3,7 @@ from app.integrations.packet_tracer.bridge import PacketTracerBridge, packet_tra
 from app.integrations.packet_tracer.detector import PacketTracerDetector
 from app.integrations.packet_tracer.process_manager import PacketTracerProcessManager
 from app.integrations.packet_tracer.device_catalog import PacketTracerDeviceCatalog
+from app.integrations.packet_tracer.ptmp import PTMPClient, PTMPSessionState
 
 __all__ = [
     "PacketTracerBridge",
@@ -10,4 +11,7 @@ __all__ = [
     "PacketTracerDetector",
     "PacketTracerProcessManager",
     "PacketTracerDeviceCatalog",
+    "PTMPClient",
+    "PTMPSessionState",
 ]
+
