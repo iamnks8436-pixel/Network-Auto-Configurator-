@@ -7,6 +7,7 @@ import { NewProject } from './pages/NewProject';
 import { ImportCenter } from './pages/ImportCenter';
 import { TopologyWorkspace } from './pages/TopologyWorkspace';
 import { DeviceInventory } from './pages/DeviceInventory';
+import { PNETLabAutomation } from './pages/PNETLabAutomation';
 import { Settings } from './pages/Settings';
 import type { Project, HealthStatus } from './types/project';
 import { nacApi } from './api/projects';
@@ -79,6 +80,11 @@ export const App: React.FC = () => {
           title: 'Device Inventory',
           subtitle: 'Hardware platforms, IP address plans, and interface table',
         };
+      case 'pnetlab-automation':
+        return {
+          title: 'PNETLab Autonomous Automation',
+          subtitle: 'End-to-end topology understanding, lab provisioning, config deployment & self-recovery',
+        };
       case 'settings':
         return {
           title: 'Settings & Diagnostics',
@@ -149,6 +155,10 @@ export const App: React.FC = () => {
 
           {currentTab === 'inventory' && (
             <DeviceInventory currentProject={activeProject} />
+          )}
+
+          {currentTab === 'pnetlab-automation' && (
+            <PNETLabAutomation />
           )}
 
           {currentTab === 'settings' && (

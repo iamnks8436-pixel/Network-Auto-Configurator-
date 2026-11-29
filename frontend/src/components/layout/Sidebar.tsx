@@ -8,9 +8,10 @@ import {
   Settings as SettingsIcon,
   Layers,
   ShieldCheck,
+  Workflow,
 } from 'lucide-react';
 
-export type NavTab = 'dashboard' | 'new-project' | 'import-center' | 'topology' | 'inventory' | 'settings';
+export type NavTab = 'dashboard' | 'new-project' | 'import-center' | 'topology' | 'inventory' | 'pnetlab-automation' | 'settings';
 
 interface SidebarProps {
   currentTab: NavTab;
@@ -29,6 +30,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'import-center' as NavTab, label: 'Import Center', icon: UploadCloud },
     { id: 'topology' as NavTab, label: 'Topology Workspace', icon: Network },
     { id: 'inventory' as NavTab, label: 'Device Inventory', icon: Server },
+    { id: 'pnetlab-automation' as NavTab, label: 'PNETLab Automation', icon: Workflow },
     { id: 'settings' as NavTab, label: 'Settings', icon: SettingsIcon },
   ];
 
