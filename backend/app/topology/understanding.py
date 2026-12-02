@@ -80,7 +80,7 @@ INTF_RE = re.compile(
 )
 VLAN_RE = re.compile(r"\bvlan\s*(\d{1,4})\b", re.IGNORECASE)
 DEVICE_NAME_RE = re.compile(
-    r"\b((?:R|Router|SW|Switch|FW|Firewall|PC|Host|Server|SRV|Core|Dist|Access|Edge|ISP|Cloud)[-_]?\d*)\b",
+    r"\b((?:R|Router|SW|Switch|FW|Firewall|PC|VPC|Host|Server|SRV|Core|Dist|Access|Edge|ISP|Cloud|DHCP[-_]?R|WEB[-_]?SERVER|FILE[-_]?SERVER|CLIENT[-_]?PC)[-_]?\d*)\b",
     re.IGNORECASE,
 )
 

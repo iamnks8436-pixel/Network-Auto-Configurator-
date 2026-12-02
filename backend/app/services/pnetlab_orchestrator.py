@@ -37,6 +37,12 @@ from app.schemas.untm import DeviceRole, UNTMTopology
 from app.services.configuration_compiler import configuration_compiler
 from app.services.design_engine import design_engine
 from app.services.intent_engine import intent_engine
+from app.services.pnetlab_feature_compiler import (
+    compile_dhcp_commands,
+    compile_gre_ipsec_commands,
+    compile_host_commands,
+    is_linux_template,
+)
 from app.topology.understanding import (
     TopologyAmbiguity,
     TopologyInterpretationResult,
@@ -364,6 +370,14 @@ class PNETLabAutonomousOrchestrator:
         for dev in run.topology.devices:
             tpl_name = template_assignments.get(dev.id, "")
             is_iol = "iol" in tpl_name.lower()
+            is_linux = is_linux_template(tpl_name)
+            if dev.device_role == DeviceRole.PC_HOST or is_linux:
+                cmds = compile_host_commands(dev, tpl_name, run.topology, objective_text)
+                for intf in dev.interfaces:
+                    if intf.ipv4_address and intf.ipv4_prefix_len is not None:
+                        ip_summary.append({"device": dev.id, "interface": intf.name, "ip": f"{intf.ipv4_address}/{intf.ipv4_prefix_len}"})
+                compiled[dev.id] = cmds
+                continue
             cmds: List[str] = [f"hostname {dev.hostname or dev.id}"]
 
             if dev.device_role == DeviceRole.SERVER and "http" in obj_lower:
@@ -407,11 +421,24 @@ class PNETLabAutonomousOrchestrator:
         # Append compiler-generated routing/VLAN/ACL operations (translating Gi0/x -> e0/x for IOL)
         for op in plan.operations:
             if op.device_id in compiled:
-                is_iol = "iol" in template_assignments.get(op.device_id, "").lower()
+                dev_obj = next((d for d in run.topology.devices if d.id == op.device_id), None)
+                tpl_assigned = template_assignments.get(op.device_id, "")
+                if dev_obj and (dev_obj.device_role == DeviceRole.PC_HOST or is_linux_template(tpl_assigned)):
+                    continue
+                is_iol = "iol" in tpl_assigned.lower()
                 for cmd in op.commands:
                     norm_cmd = re.sub(r"\bGi0/(\d+)\b", r"e0/\1", cmd) if is_iol else cmd
                     if norm_cmd not in compiled[op.device_id]:
                         compiled[op.device_id].append(norm_cmd)
+
+        # Append feature-specific DHCP/Relay and GRE/IPsec commands
+        for extra_map in (
+            compile_dhcp_commands(run.topology, template_assignments, objective_text),
+            compile_gre_ipsec_commands(run.topology, template_assignments, objective_text),
+        ):
+            for dev_id, extra_cmds in extra_map.items():
+                if dev_id in compiled:
+                    compiled[dev_id].extend(extra_cmds)
 
         run.compiled_commands = compiled
         run.plan_summary = PNETLabDeploymentPlanSummary(
@@ -586,8 +613,10 @@ class PNETLabAutonomousOrchestrator:
                     self._persist_run(run)
                     continue
                 tpl_assigned = (run.plan_summary.template_assignments.get(dev.id) or "").lower()
-                is_vpcs = dev.device_role == DeviceRole.PC_HOST or (
-                    dev.device_role == DeviceRole.SERVER and "vpc" in tpl_assigned
+                is_linux = is_linux_template(tpl_assigned)
+                is_vpcs = (not is_linux) and (
+                    dev.device_role == DeviceRole.PC_HOST
+                    or (dev.device_role == DeviceRole.SERVER and "vpc" in tpl_assigned)
                 )
                 cached_port = run.node_port_map.get(dev.id)
                 sess = (
@@ -596,13 +625,16 @@ class PNETLabAutonomousOrchestrator:
                     else pnetlab_client.console.get_session(nid, node_name=dev.id)
                 )
                 sess.wait_for_ready(timeout_sec=90.0)
-                dep_res = pnetlab_client.deployer.deploy_to_node(
-                    node_id=nid,
-                    device_name=dev.id,
-                    commands=cmds,
-                    is_vpcs=is_vpcs,
-                    session=sess,
-                )
+                deploy_kwargs: Dict[str, Any] = {
+                    "node_id": nid,
+                    "device_name": dev.id,
+                    "commands": cmds,
+                    "is_vpcs": is_vpcs,
+                    "session": sess,
+                }
+                if is_linux:
+                    deploy_kwargs["is_linux"] = True
+                dep_res = pnetlab_client.deployer.deploy_to_node(**deploy_kwargs)
                 if not dep_res.success:
                     self._log(run, f"Partial config failure on {dev.id}: {dep_res.errors}")
                 else:

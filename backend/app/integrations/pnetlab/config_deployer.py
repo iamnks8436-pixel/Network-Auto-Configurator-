@@ -52,6 +52,7 @@ class PNETLabConfigDeployer:
         device_name: str,
         commands: List[str],
         is_vpcs: bool = False,
+        is_linux: bool = False,
         backup_before_apply: bool = True,
         save_config: bool = True,
         max_retries: int = 1,
@@ -71,19 +72,20 @@ class PNETLabConfigDeployer:
                     active_session = self._client.console.get_session(str(node_id), node_name=device_name)
 
                 # 0. Ensure Privileged EXEC (#) mode and disable pagination for Cisco IOS/IOL/vIOS
-                if not is_vpcs:
+                is_ios = not is_vpcs and not is_linux
+                if is_ios:
                     active_session.send_command("enable")
                     active_session.send_command("terminal length 0")
 
                 # 1. Backup existing running configuration
-                if backup_before_apply and not is_vpcs:
+                if backup_before_apply and is_ios:
                     bkp = active_session.send_command("show running-config")
                     if bkp.success:
                         result.backup_config = bkp.output
 
                 # 2. Enter config mode for Cisco IOS/IOL/vIOS
                 apply_cmds = list(commands)
-                if not is_vpcs:
+                if is_ios:
                     apply_cmds = [
                         c for c in apply_cmds
                         if c.strip().lower() not in ("configure terminal", "conf t", "end", "write memory", "wr")
@@ -109,7 +111,7 @@ class PNETLabConfigDeployer:
                 result.errors = errors
 
                 # 4. Save configuration
-                if save_config and failed == 0:
+                if save_config and failed == 0 and not is_linux:
                     save_cmd = "save" if is_vpcs else "write memory"
                     save_res = active_session.send_command(save_cmd)
                     result.saved = save_res.success
